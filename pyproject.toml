@@ -1,0 +1,40 @@
+[project]
+name = "food-nutrition"
+version = "0.1.0"
+description = "Estimate weight, calories and macros of a meal from a single photo (Nutrition5k)."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch==2.14.1",
+    "torchvision",
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "pillow",
+    "matplotlib",
+    "statsmodels",
+    "tabulate",
+    "requests",
+    "tqdm",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+# Blackwell (sm_120) needs CUDA >= 12.8. Pull torch/torchvision from the
+# CUDA 13.0 wheel index instead of PyPI (PyPI wheels may not match).
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

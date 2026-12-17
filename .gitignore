@@ -1,0 +1,18 @@
+# Data is downloaded/derived locally, never committed
+data/*
+# ...except the small, human-curated outputs we want versioned
+!data/ingredients_vocab.csv
+!data/splits/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
