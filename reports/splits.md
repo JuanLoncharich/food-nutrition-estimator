@@ -9,24 +9,26 @@
 
 ## Why group?
 
-With a naive per-dish random 15% val split of the train pool, **72% of val dishes** would have a scan of the same physical plate in train (mean over 20 seeds). The grouped split has 0% by construction.
+With a naive per-dish random 15% val split of the train pool, **71% of val dishes** would have a scan of the same physical plate in train (mean over 20 seeds). The grouped split has 0% by construction.
 
 ## Result
 
 - official depth_train: 2758 ids; usable (metadata + readable RGB-D): 2754
-- train: 2340 dishes, val: 414 dishes (15.0%), from 1361 plates, seed 42
+- removed: 15 scans of plates that also appear in test; 1 untrustworthy label(s): {'dish_1560974769': '2,991 g of white rice next to 1-25 g ingredients; true amount unknown'}
+- train: 2326 dishes, val: 412 dishes (15.0%), from 1353 plates, seed 42
 - test: 507 dishes (official, untouched); 0 of them lack usable RGB-D
+- test_cafe2: 228 dishes (cafe2 with usable RGB-D; out-of-distribution test, totals recomputed from ingredients)
 
 ## Sanity: are train and val alike?
 
 |                          |   train |   val |
 |:-------------------------|--------:|------:|
-| ('total_kcal', 'mean')   |   257.8 | 238.3 |
-| ('total_mass_g', 'mean') |   219.2 | 211.6 |
-| ('num_ingrs', 'mean')    |     7.5 |   6.5 |
-| ('total_kcal', '50%')    |   213.8 | 182.9 |
-| ('total_mass_g', '50%')  |   184   | 162.5 |
-| ('num_ingrs', '50%')     |     4   |   4   |
-| ('total_kcal', 'std')    |   223.1 | 208.2 |
-| ('total_mass_g', 'std')  |   161.9 | 170   |
-| ('num_ingrs', 'std')     |     7   |   6.4 |
+| ('total_kcal', 'mean')   |   251.3 | 271.2 |
+| ('total_mass_g', 'mean') |   216.8 | 221.5 |
+| ('num_ingrs', 'mean')    |     7.3 |   7.8 |
+| ('total_kcal', '50%')    |   206.7 | 226.6 |
+| ('total_mass_g', '50%')  |   179   | 184   |
+| ('num_ingrs', '50%')     |     4   |   5   |
+| ('total_kcal', 'std')    |   206.2 | 228.3 |
+| ('total_mass_g', 'std')  |   153.5 | 157.8 |
+| ('num_ingrs', 'std')     |     6.9 |   7.1 |

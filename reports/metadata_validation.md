@@ -51,3 +51,7 @@ Size of the mismatches:
 Our pipeline will compute kcal = grams x kcal/g, so the labels should agree with the table.
 - rows off by > max(1 kcal, 5%): 0 of 28455 (0 ingredients)
 - median |relative error| over all rows: 0.0000
+
+## Fixes applied to the saved tables
+
+- cafe2 (238 dishes): kcal/fat/carb/protein totals recomputed from ingredient rows (column `totals_recomputed`).

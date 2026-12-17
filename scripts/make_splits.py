@@ -1,11 +1,14 @@
 """Train/val/test dish ids.
 
 - test  = official `depth_test_ids.txt`, copied untouched.
-- train/val = official `depth_train_ids.txt` (restricted to dishes with metadata and
-  readable overhead RGB-D), split 85/15 by *plate* (incremental-scan group), seed 42.
+- train/val = official `depth_train_ids.txt`, restricted to dishes with metadata and
+  readable overhead RGB-D, minus EXCLUDE and minus every scan of a plate that also has a
+  scan in test; then split 85/15 by *plate* (incremental-scan group), seed 42.
+- test_cafe2 = cafe2 dishes with usable RGB-D: a second, out-of-distribution test set
+  (different cafeteria, never trained on; the paper also trained on cafe1 only).
 
 Outputs
-  data/splits/{train,val,test}_ids.txt
+  data/splits/{train,val,test,test_cafe2}_ids.txt
   data/splits/plates.csv   dish_id, plate_id, split (for every dish with metadata)
   reports/splits.md
 """
@@ -21,6 +24,10 @@ RAW = Path("data/raw/nutrition5k")
 PROC = Path("data/processed")
 OUT = Path("data/splits")
 VAL_FRAC, SEED = 0.15, 42
+# Dishes dropped from train/val because their label can't be trusted (decided 2026-12-17).
+EXCLUDE = {
+    "dish_1560974769": "2,991 g of white rice next to 1-25 g ingredients; true amount unknown",
+}
 
 
 def random_split_leak(pool: list[str], plates: pd.Series, n_seeds: int = 20) -> float:
@@ -44,13 +51,19 @@ def main() -> None:
     official = {s: (RAW / f"dish_ids/splits/depth_{s}_ids.txt").read_text().split() for s in ("train", "test")}
     plates = group_incremental_scans(ingrs)
 
-    pool = [d for d in official["train"] if d in usable]
-    train, val = group_split(pool, plates, VAL_FRAC, SEED)
     test = official["test"]  # untouched, even if a few dishes turn out unusable
+    test_plates = set(plates.loc[test])
+    usable_train = [d for d in official["train"] if d in usable]
+    shares_plate = [d for d in usable_train if plates[d] in test_plates]
+    pool = [d for d in usable_train if d not in EXCLUDE and d not in set(shares_plate)]
+    train, val = group_split(pool, plates, VAL_FRAC, SEED)
+    cafe2 = set(dishes[dishes.cafe == 2].dish_id)
+    test_cafe2 = sorted(usable & cafe2)
 
-    for name, ids in [("train", train), ("val", val), ("test", test)]:
+    for name, ids in [("train", train), ("val", val), ("test", test), ("test_cafe2", test_cafe2)]:
         (OUT / f"{name}_ids.txt").write_text("\n".join(ids) + "\n")
-    split_of = {**{d: "train" for d in train}, **{d: "val" for d in val}, **{d: "test" for d in test}}
+    split_of = {**{d: "train" for d in train}, **{d: "val" for d in val}, **{d: "test" for d in test},
+                **{d: "test_cafe2" for d in test_cafe2}}
     table = plates.reset_index().assign(split=lambda t: t.dish_id.map(split_of).fillna("unused"))
     table.to_csv(OUT / "plates.csv", index=False)
 
@@ -75,11 +88,16 @@ def main() -> None:
         "would have a scan of the same physical plate in train (mean over 20 seeds). "
         "The grouped split has 0% by construction.",
         "", "## Result", "",
-        f"- official depth_train: {len(official['train'])} ids; usable (metadata + readable RGB-D): {len(pool)}",
+        f"- official depth_train: {len(official['train'])} ids; usable (metadata + readable RGB-D): "
+        f"{len(usable_train)}",
+        f"- removed: {len(shares_plate)} scans of plates that also appear in test; "
+        f"{len(EXCLUDE)} untrustworthy label(s): {EXCLUDE}",
         f"- train: {len(train)} dishes, val: {len(val)} dishes ({len(val) / len(pool):.1%}), "
         f"from {pool_plates} plates, seed {SEED}",
         f"- test: {len(test)} dishes (official, untouched); "
         f"{sum(d not in usable for d in test)} of them lack usable RGB-D",
+        f"- test_cafe2: {len(test_cafe2)} dishes (cafe2 with usable RGB-D; out-of-distribution test, "
+        "totals recomputed from ingredients)",
         "", "## Sanity: are train and val alike?", "",
         dishes.set_index("dish_id").loc[train + val]
         .assign(split=lambda t: t.index.map(split_of))

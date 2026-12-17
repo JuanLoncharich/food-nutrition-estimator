@@ -2,6 +2,7 @@
 data/*
 # ...except the small, human-curated outputs we want versioned
 !data/ingredients_vocab.csv
+!data/classes.csv
 !data/splits/
 
 # Python

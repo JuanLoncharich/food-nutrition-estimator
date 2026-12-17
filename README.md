@@ -35,8 +35,18 @@ uv run scripts/check_integrity.py         # -> reports/integrity.md
 uv run scripts/make_splits.py             # -> data/splits/, reports/splits.md
 uv run scripts/eda.py                     # -> reports/eda.md + figures
 uv run scripts/make_vocab.py              # -> data/ingredients_vocab.csv
+uv run scripts/build_labels.py            # -> data/classes.csv, labels, reports/labels.md
 uv run pytest
 ```
+
+## Data decisions
+
+- **Splits** (`reports/splits.md`): official test untouched; train/val split 85/15 *by plate*
+  (seed 42); scans of plates that also appear in test are removed from train; one label error
+  (2,991 g of rice) excluded; cafe2 kept apart as an out-of-distribution test set (`test_cafe2`).
+- **Labels** (`reports/labels.md`): an ingredient is present if ≥ 3 g or ≥ 2% of the dish;
+  95 classes with ≥ 20 train dishes + `other` (rare ingredients and the unknown `deprecated`
+  food; the app will ask the user). An empty plate has no positive labels.
 
 ## Notes on the raw data (differs from the official README)
 

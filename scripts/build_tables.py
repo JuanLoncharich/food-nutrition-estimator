@@ -120,6 +120,18 @@ def main() -> None:
         top = bad.groupby("ingr_name").size().sort_values(ascending=False).head(10)
         lines += ["- most affected ingredients: " + ", ".join(f"{n} ({c})" for n, c in top.items())]
 
+    # cafe2's dish-level kcal/macros are all 0 in the raw CSV; its per-ingredient values are fine
+    # (and cafe2 mass totals do match the ingredient sums), so rebuild the totals from them.
+    sums_by_dish = ingrs.groupby("dish_id")[["kcal", "fat_g", "carb_g", "protein_g"]].sum()
+    c2 = dishes.cafe == 2
+    for tot, col in [("total_kcal", "kcal"), ("total_fat_g", "fat_g"), ("total_carb_g", "carb_g"),
+                     ("total_protein_g", "protein_g")]:
+        dishes.loc[c2, tot] = dishes.loc[c2, "dish_id"].map(sums_by_dish[col]).values
+    dishes["totals_recomputed"] = c2
+    lines += ["", "## Fixes applied to the saved tables", "",
+              f"- cafe2 ({c2.sum()} dishes): kcal/fat/carb/protein totals recomputed from ingredient rows "
+              "(column `totals_recomputed`)."]
+
     dishes.to_parquet(OUT / "dishes.parquet", index=False)
     ingrs.to_parquet(OUT / "dish_ingredients.parquet", index=False)
     table.to_parquet(OUT / "ingredients.parquet", index=False)
