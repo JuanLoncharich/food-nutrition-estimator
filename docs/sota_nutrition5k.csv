@@ -1,0 +1,13 @@
+method,year,input,depth_source,split,verified,kcal_mae,kcal_pmae,mass_mae,mass_pmae,fat_mae,fat_pmae,carb_mae,carb_pmae,protein_mae,protein_pmae,mean_pmae,source
+Baseline (predict mean),2021,-,-,Thames 10% test,yes,150.8,60.2,124.6,58.5,8.2,67.6,12.5,62.1,10.5,62.1,,arXiv 2103.03375 Table 3
+Google 2D direct prediction,2021,side-angle RGB frames,none,Thames 10% test,yes,70.6,26.1,40.4,18.8,5.0,34.2,6.1,31.9,5.5,29.5,,arXiv 2103.03375 Table 3
+Google depth as 4th channel,2021,overhead RGB-D,sensor,Thames 10% test,yes,47.6,18.8,40.7,18.9,2.27,18.1,4.6,23.8,3.7,20.9,20.1,arXiv 2103.03375 Table 3
+Google volume scalar,2021,overhead RGB-D,sensor,Thames 10% test,yes,41.3,16.5,29.4,13.7,3.0,25.5,4.5,22.0,5.2,31.1,,arXiv 2103.03375 Table 3
+RGB-D Nutrition (Shao),2023,RGB-D,sensor,DPF 5:1,via DPF,38.5,15.0,21.6,10.8,3.0,23.5,4.43,22.4,3.69,21.0,18.5,arXiv 2310.11702 Table 2
+Swin-Nutrition (Shao; DPF replication),2022,monocular RGB,none,DPF 5:1,via DPF,41.5,16.2,27.5,13.7,3.21,24.9,4.32,21.8,4.47,25.4,20.4,arXiv 2310.11702 Table 2
+DPF-Nutrition,2023,monocular RGB,predicted (DPT),DPF 5:1,yes,37.9,14.7,21.2,10.6,2.92,22.6,4.09,20.7,3.56,20.2,17.8,arXiv 2310.11702 Table 2
+Task-specialized multimodal fusion,2026,RGB-D,unknown,unknown,no,,12.8,,10.1,,21.1,,18.9,,16.2,,doi 10.1007/s00530-026-02548-8
+RDINet,2025,RGB-D + ingredients,unknown,unknown,no,,14.9,,11.2,,19.7,,18.9,,19.5,,researchgate 399363748
+NutriVision,2026,single RGB,unknown,unknown,no,,,,,,,,,,,16.5,arXiv 2609.33076
+Human non-nutritionists (mass only; 10 images),2021,photo,-,Thames test subset,yes,,,,53,,,,,,,,arXiv 2103.03375 Sec 4
+Human nutritionists (mass only; 10 images),2021,photo,-,Thames test subset,yes,,,,41,,,,,,,,arXiv 2103.03375 Sec 4

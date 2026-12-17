@@ -218,6 +218,23 @@ Se calcularon tres fuentes, todas a 168×224 (`scripts/compute_depth.py`):
   se usa la densidad real, que simula la respuesta del usuario; para hidden, el promedio de train.
 - Ensayo general del pipeline: funciona de punta a punta, a ~2 s por época.
 
+### 3.3 Estado del arte (referencia para la comparación final)
+Detalle, fuentes y caveats en [`ESTADO_DEL_ARTE.md`](ESTADO_DEL_ARTE.md); números en
+[`sota_nutrition5k.csv`](sota_nutrition5k.csv). PMAE verificados en las tablas originales:
+
+| Método | Profundidad | kcal | masa | PMAE medio |
+|---|---|---|---|---|
+| Nutrition5k, 2D direct (Thames 2021) | ninguna | 26,1% | 18,8% | n/d |
+| Nutrition5k, depth 4th channel | sensor | 18,8% | 18,9% | 20,1% |
+| Nutrition5k, volume scalar | sensor | 16,5% | 13,7% | n/d |
+| RGB-D Nutrition (Shao 2023, vía DPF) | sensor | 15,0% | 10,8% | 18,5% |
+| DPF-Nutrition (Han 2023) | predicha (DPT) | 14,7% | 10,6% | 17,8% |
+| Humanos nutricionistas (masa, 10 imágenes) | n/a | n/d | 41% | n/d |
+
+Hay trabajos de 2025–2026 que reportan ~12–13% en kcal, todavía sin verificar. **Referencia
+principal para nuestro modelo con DA-V2: DPF-Nutrition**, porque también es monocular con
+profundidad predicha. No hay un benchmark estándar de mAP de ingredientes en Nutrition5k.
+
 ---
 
 ## 4. Correcciones metodológicas (y por qué importan)
@@ -270,6 +287,12 @@ En curso (pipeline desatendido `scripts/run_phase2_to_3.sh`, log en `runs/pipeli
 3. Elección del Modelo A, umbrales por clase y extracción de features.
 4. Optuna, 60 trials.
 5. Corridas finales del Modelo B: DA-V2 vs sensor vs sin profundidad, 3 semillas, en val.
+
+Pendiente para la comparación final con el estado del arte:
+- Evaluar **una sola vez en test** (507 platos) y en test_cafe2.
+- Reportar el sistema completo **también sin la ayuda del usuario** (`other` con la densidad
+  media de train), para que la comparación con los papers sea justa (ver `ESTADO_DEL_ARTE.md`).
+- Verificar en las tablas originales los números 2025–2026 antes de citarlos.
 
 *Esta sección se actualiza con los resultados al terminar.*
 
