@@ -182,7 +182,34 @@ cualquier fila cuya forma no sea `6 + 7·n` campos, para evitar corrimientos sil
 - **El empate del probe se rompe:** con fine-tuning, los dos ConvNeXt (~0,79) superan a DINOv2
   (0,735). Las features congeladas eran igual de buenas; la CNN se adapta mejor con 2.300 imágenes.
 - ~10 min por corrida (~130 imágenes/s), 5–7 GB de VRAM.
-- *(Pendiente: 3 semillas por backbone, el ablation de ASL y la elección final; ver §6.)*
+
+**Resultado final: 3 semillas con el mejor LR** (val; `reports/model_a/finetune.md`):
+
+| Backbone | val mAP (media ± sd) | F1 micro @0,5 | F1 macro @0,5 | Probe | Ganancia |
+|---|---|---|---|---|---|
+| **ConvNeXt-T DINOv3** (LR 1e-4) | **0,783 ± 0,009** | 0,729 | 0,674 | 0,637 | +0,146 |
+| ConvNeXt-T ImageNet-22k (LR 3e-4) | 0,783 ± 0,004 | 0,739 | 0,691 | 0,651 | +0,132 |
+| DINOv2 ViT-S/14 (LR 1e-4) | 0,733 ± 0,005 | 0,709 | 0,628 | 0,660 | +0,073 |
+
+- **Los dos ConvNeXt empatan:** diferencia −0,001, IC 95% [−0,018, 0,016]. El preentrenamiento
+  autosupervisado (DINOv3) y el supervisado (ImageNet-22k) rinden igual con esta arquitectura.
+- **Los dos ConvNeXt superan a DINOv2:** +0,036, IC [0,010, 0,062] (bootstrap por plato sobre las
+  probabilidades promediadas entre semillas). Con features congeladas estaban empatados; la
+  diferencia aparece al hacer fine-tuning.
+- **Sesgo de la semilla 0:** la semilla con la que se eligió el LR siempre da más alto (0,794 vs
+  0,780 y 0,777 en DINOv3). El máximo de un barrido sobreestima; por eso se usan 3 semillas.
+- **Ablation de la pérdida:** ASL (γ⁻ = 4, clip 0,05) con DINOv3 da 0,757 / 0,748 / 0,746, media
+  **0,750 ± 0,006, peor que BCE por 0,033**. Hipótesis (sin verificar): ASL está pensada para miles
+  de clases con muchísimos negativos fáciles; con 96 clases, bajarle el peso a los negativos
+  empuja a predecir ingredientes de más.
+- **Elegido** (regla D19, mayor media): **ConvNeXt-T DINOv3, BCE, LR 1e-4**, pesos de la semilla 1
+  (val mAP 0,780). La semilla 0 no tiene checkpoint, porque el barrido no guardaba pesos.
+- **Qué significa 0,78 en la práctica** (un solo umbral = 0,44): precisión 0,82, recall 0,69. Los
+  ingredientes detectados cubren el **77% de las kcal visibles**. De 93 clases, 31 tienen AP ≥ 0,9
+  y 10 tienen AP < 0,5 (vinagreta 0,07, garbanzos 0,11, espinaca cocida 0,26, country rice 0,28,
+  perejil 0,31).
+- **Umbrales por clase** ajustados en val: mediana 0,19 (rango 0,05–0,84). Son bajos porque
+  favorecer el recall le conviene al Modelo B: un ingrediente que no se detecta pierde todos sus gramos.
 
 ---
 
@@ -218,6 +245,59 @@ Se calcularon tres fuentes, todas a 168×224 (`scripts/compute_depth.py`):
   se usa la densidad real, que simula la respuesta del usuario; para hidden, el promedio de train.
 - Ensayo general del pipeline: funciona de punta a punta, a ~2 s por época.
 
+### 3.2b Optuna (60 trials, val, ingredientes reales como queries)
+- **28 trials completos y 32 podados** (MedianPruner), en 44 min en total.
+  Detalle en `reports/model_b/optuna_trials.csv`.
+- Mejor trial: **#54, objetivo 0,159.** Config: DA-V2 métrica, fusión por suma, d_model 256,
+  3 capas, 8 cabezas, ff ×2, dropout 0,25, LR 2,9e-4, wd 0,025, **w_kcal 0,33, w_dish 0,87**.
+- **La búsqueda se estancó pronto:** el trial 6 ya daba 0,162, y de ahí al final solo mejoró 0,003.
+- **Importancia (fANOVA):** w_kcal 0,78, LR 0,09, w_dish 0,07; la arquitectura casi 0 (d_model
+  0,006, n_layers 0,01), y **depth_source y depth_fusion exactamente 0**. Lo que más importa es
+  *cómo se pondera la pérdida*, no el tamaño de la red. Ojo: el objetivo mezcla masa y kcal, así
+  que w_kcal en parte decide *qué* se optimiza, y por eso pesa tanto.
+- Los 5 mejores trials eligen todos DA-V2 métrica + suma + d_model 256 + 8 cabezas.
+
+### 3.3b Corridas finales del Modelo B (val, 3 semillas, mejor config)
+
+**Modelo B solo** (lista real de ingredientes como queries), PMAE por plato:
+
+| Profundidad | masa | kcal | grasa | carb | proteína | objetivo |
+|---|---|---|---|---|---|---|
+| DA-V2 métrica | 34,7 g / **15,7% ± 0,7** | 45,9 / **16,9% ± 0,5** | 18,9% | 19,6% | 18,8% | 0,163 ± 0,006 |
+| Sin profundidad | 35,2 g / 15,9% ± 0,5 | 47,1 / 17,4% ± 0,7 | 18,7% | 20,0% | 19,2% | 0,166 ± 0,006 |
+| Sensor (techo) | 29,2 g / **13,2% ± 0,1** | 38,7 / **14,3% ± 0,2** | 15,8% | 17,8% | 15,6% | 0,137 ± 0,001 |
+
+**Sistema completo** (ingredientes predichos por el Modelo A; `other` con la respuesta del usuario):
+
+| Profundidad | masa | kcal | grasa | carb | proteína | objetivo |
+|---|---|---|---|---|---|---|
+| DA-V2 métrica | 45,6 g / **20,6% ± 0,4** | 60,4 / **22,3% ± 0,3** | 26,8% | 26,4% | 30,9% | 0,214 ± 0,002 |
+| Sin profundidad | 46,3 g / 20,9% ± 0,3 | 61,9 / 22,8% ± 0,7 | 27,6% | 27,4% | 30,6% | 0,219 ± 0,005 |
+| Sensor (techo) | 39,4 g / 17,8% ± 0,4 | 53,1 / 19,6% ± 0,5 | 24,5% | 25,1% | 28,3% | 0,187 ± 0,004 |
+
+**Lectura:**
+1. **La profundidad predicha (DA-V2) casi no aporta:** −0,3 puntos de objetivo frente a no usar
+   profundidad, dentro del ruido entre semillas (sd ≈ 0,6). Con el modelo actual, la imagen ya
+   contiene casi toda la información que DA-V2 puede agregar. Coincide con que Optuna le dio
+   importancia 0 a la fuente de profundidad.
+2. **La profundidad real sí aporta mucho:** con el sensor la masa baja de 15,7% a 13,2% y las kcal
+   de 16,9% a 14,3%, y la varianza entre semillas cae. **El cuello de botella es la calidad de la
+   profundidad, no la arquitectura.**
+3. **Los errores del Modelo A suman ~5 puntos:** el objetivo pasa de 0,163 a 0,214. Es el mayor
+   costo del sistema completo: ingredientes que no detecta (pierden todos sus gramos) y
+   detecciones de más.
+4. **El sesgo de selección aparece otra vez:** el trial #54 dio 0,159 en Optuna, pero con 3
+   semillas da 0,163 ± 0,006.
+5. **Contra el estado del arte** (con cuidado: nosotros val, ellos test, y otros splits): DPF-Nutrition
+   da 14,7% kcal / 10,6% masa en su sistema completo; **el nuestro, 22,3% / 20,6%**. Estamos
+   claramente detrás, más cerca del baseline 2D de Google (26,1% / 18,8%) que de DPF. Con sensor
+   (19,6% kcal) quedamos casi en el nivel de "Google depth as 4th channel" (18,8%). Además, nuestro
+   número usa la respuesta del usuario para `other`, y una versión sin esa ayuda daría peor.
+6. **Hipótesis de por qué** (para probar): (a) el Modelo B ve features **congeladas** de un modelo
+   entrenado para *reconocer*, no para *medir*, mientras que DPF entrena todo junto 150 épocas con
+   un backbone preentrenado en comida; (b) el encoder de profundidad es una CNN chica de 3 capas
+   promediada a la grilla 10×14, que pierde detalle; (c) los errores del Modelo A en cascada.
+
 ### 3.3 Estado del arte (referencia para la comparación final)
 Detalle, fuentes y caveats en [`ESTADO_DEL_ARTE.md`](ESTADO_DEL_ARTE.md); números en
 [`sota_nutrition5k.csv`](sota_nutrition5k.csv). PMAE verificados en las tablas originales:
@@ -248,6 +328,8 @@ profundidad predicha. No hay un benchmark estándar de mAP de ingredientes en Nu
 | Bootstrap de AP: remuestrear platos en vez de dishes | Los escaneos del mismo plato no son independientes |
 | Rotaciones de 90° en imágenes 4:3 | Solo flips + rotación leve |
 | pandas 3 entrega arrays de solo lectura | Copia explícita antes de pasar a torch |
+| El máximo de un barrido (LR u Optuna) sobreestima: semilla 0 en 0,794 vs media 0,783; trial #54 en 0,159 vs media 0,163 | Reportar siempre la media de 3 semillas, no el mejor valor de la búsqueda |
+| El script de semillas no reentrenaba la semilla 0 con checkpoint | El Modelo B usa los pesos de la semilla 1 (documentado); para el futuro, guardar pesos también en el barrido |
 | Ninguna selección mira test | Toda comparación se hace en val; test se evalúa una vez al final |
 
 ---
@@ -276,17 +358,32 @@ profundidad predicha. No hay un benchmark estándar de mAP de ingredientes en Nu
 | D18 | Optuna con 60 trials | 30; 120 | Juan | Equilibrio entre exploración y sobreajuste a val |
 | D19 | Ganador del Modelo A = mayor val mAP promedio de 3 semillas | | Claude | Regla fija, definida antes de ver los resultados |
 | D20 | Query "hidden" en el Modelo B | ignorar lo invisible | Claude | Si no, subestima siempre ~1–2% |
+| D21 | No agregar por ahora un baseline de regresión directa sobre nuestro split | agregarlo para comparar con justicia | Juan | Pospuesto; queda como idea si se escribe un paper |
+
+### Ideas para un posible paper (anotadas el 2026-12-17, sin decidir)
+Con el estado actual no se le gana al estado del arte (DPF-Nutrition: 14,7% kcal / 10,6% masa).
+Aportes propios que sí tenemos:
+1. Auditoría de fuga por escaneos incrementales (72% con un split aleatorio) y heurística de agrupación.
+2. Sistema interpretable (ingredientes + gramos) y corregible: curva de error según las correcciones del usuario.
+3. Comparación sistemática de fuentes de profundidad con el mismo modelo (sensor / DA-V2 relativa / métrica / ninguna).
+4. Rigor estadístico: bootstrap por plato, 3 semillas, sesgo de la semilla usada para elegir el LR.
+
+Faltaría: evaluación en test, baseline de regresión directa en nuestro split, verificar los papers
+de 2025–26 y redactar. Destino posible: un workshop (MetaFood @CVPR, MADiMa @ACM MM) o arXiv.
 
 ---
 
 ## 6. Estado y resultados pendientes
 
-En curso (pipeline desatendido `scripts/run_phase2_to_3.sh`, log en `runs/pipeline.log`):
-1. Semillas 1 y 2 del mejor LR de cada backbone → tabla media ± desvío.
-2. ASL con el backbone ganador (3 semillas).
-3. Elección del Modelo A, umbrales por clase y extracción de features.
-4. Optuna, 60 trials.
-5. Corridas finales del Modelo B: DA-V2 vs sensor vs sin profundidad, 3 semillas, en val.
+**Fases 2 y 3 completadas en val** (pipeline desatendido `scripts/run_phase2_to_3.sh`,
+2026-12-17 de 19:05 a 20:28 tras la espera, sin errores; resumen en
+`reports/pipeline_2026-12-17.log`). Test **todavía sin tocar**.
+
+Posibles mejoras, por orden de impacto esperado (sin decidir):
+1. Entrenar el Modelo B descongelando el backbone (end-to-end), como DPF.
+2. Un encoder de profundidad más fuerte o a mayor resolución, o DA-V2 Base (licencia NC).
+3. Reducir los errores del Modelo A: umbrales, más resolución, más datos (MM-Food-100K).
+4. Promediar semillas y aplicar flips en inferencia (TTA).
 
 Pendiente para la comparación final con el estado del arte:
 - Evaluar **una sola vez en test** (507 platos) y en test_cafe2.
@@ -303,3 +400,5 @@ Pendiente para la comparación final con el estado del arte:
 | `6bfccbd` | 2026-12-17 15:35 | Decisiones de la Fase 1: splits limpios y etiquetas del Modelo A |
 | `07e61a6` | 2026-12-17 15:55 | Linear probe de tres backbones |
 | `be988c5` | 2026-12-17 18:07 | Código del fine-tuning del Modelo A y del pipeline del Modelo B |
+| `98fe258` | 2026-12-17 18:21 | Bitácora y exportación de resultados |
+| `41aca7e` | 2026-12-17 19:35 | Estado del arte de Nutrition5k |

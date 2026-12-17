@@ -1,0 +1,54 @@
+[19:05:03] === Phase 2: LR sweep + seeds
+[19:05:16] === Phase 2: ASL ablation
+BCE winner: convnext_tiny_dinov3
+>> scripts/train_model_a.py --backbone convnext_tiny_dinov3 --lr 0.0001 --seed 0 --loss asl --out runs/model_a
+>> scripts/train_model_a.py --backbone convnext_tiny_dinov3 --lr 0.0001 --seed 1 --loss asl --out runs/model_a
+>> scripts/train_model_a.py --backbone convnext_tiny_dinov3 --lr 0.0001 --seed 2 --loss asl --out runs/model_a
+[19:33:01] === Phase 2: report + selection
+[19:34:13] === Phase 3: Model B inputs
+train      tokens (4, 2326, 140, 768)
+val        tokens (1, 412, 140, 768)
+test       tokens (1, 507, 140, 768)
+test_cafe2 tokens (1, 228, 140, 768)
+thresholds: median 0.19, range 0.05-0.84
+[19:34:56] === Phase 3: Optuna
+trial 0: objective 0.1781 (mass 0.171, kcal 0.185, epoch 30) 1.2 min
+trial 1: objective 0.1750 (mass 0.168, kcal 0.182, epoch 25) 1.0 min
+trial 2: objective 0.1729 (mass 0.169, kcal 0.177, epoch 37) 1.0 min
+trial 3: objective 0.1736 (mass 0.172, kcal 0.175, epoch 33) 1.0 min
+trial 4: objective 0.1790 (mass 0.170, kcal 0.188, epoch 34) 1.0 min
+trial 5: objective 0.1803 (mass 0.172, kcal 0.189, epoch 31) 1.0 min
+trial 6: objective 0.1616 (mass 0.157, kcal 0.166, epoch 34) 1.3 min
+trial 7: objective 0.1823 (mass 0.178, kcal 0.187, epoch 36) 1.0 min
+trial 10: objective 0.1667 (mass 0.157, kcal 0.177, epoch 37) 1.1 min
+trial 13: objective 0.1640 (mass 0.160, kcal 0.168, epoch 29) 1.1 min
+trial 15: objective 0.1675 (mass 0.160, kcal 0.175, epoch 37) 1.1 min
+trial 16: objective 0.1611 (mass 0.155, kcal 0.167, epoch 39) 1.2 min
+trial 19: objective 0.1665 (mass 0.162, kcal 0.171, epoch 24) 1.4 min
+trial 21: objective 0.1645 (mass 0.158, kcal 0.171, epoch 35) 1.1 min
+trial 23: objective 0.1644 (mass 0.158, kcal 0.170, epoch 28) 1.1 min
+trial 24: objective 0.1650 (mass 0.159, kcal 0.171, epoch 39) 1.2 min
+trial 25: objective 0.1613 (mass 0.155, kcal 0.168, epoch 29) 1.2 min
+trial 27: objective 0.1627 (mass 0.157, kcal 0.168, epoch 38) 1.2 min
+trial 28: objective 0.1636 (mass 0.156, kcal 0.171, epoch 39) 1.2 min
+trial 33: objective 0.1628 (mass 0.157, kcal 0.168, epoch 38) 1.1 min
+trial 34: objective 0.1611 (mass 0.156, kcal 0.166, epoch 24) 1.1 min
+trial 37: objective 0.1618 (mass 0.155, kcal 0.169, epoch 39) 1.2 min
+trial 41: objective 0.1601 (mass 0.155, kcal 0.165, epoch 34) 1.2 min
+trial 42: objective 0.1603 (mass 0.153, kcal 0.167, epoch 22) 1.1 min
+trial 48: objective 0.1594 (mass 0.154, kcal 0.165, epoch 39) 1.2 min
+trial 54: objective 0.1592 (mass 0.152, kcal 0.166, epoch 27) 1.1 min
+trial 57: objective 0.1605 (mass 0.155, kcal 0.166, epoch 33) 1.2 min
+trial 58: objective 0.1612 (mass 0.156, kcal 0.167, epoch 25) 1.2 min
+best: {"depth_source": "da2_metric", "depth_fusion": "sum", "d_model": 256, "n_layers": 3, "n_heads": 8, "ff_mult": 2, "dropout": 0.24786570235400504, "lr": 0.0002876888799999641, "weight_decay": 0.024889135043021027, "w_kcal": 0.32876038042072986, "w_dish": 0.8734700828873971, "epochs": 40, "batch_size": 32, "seed": 0}
+[20:18:52] === Phase 3: final runs
+da2_metric_s0: true-q mass 0.152 kcal 0.166 | pred-q mass 0.203 kcal 0.227
+da2_metric_s1: true-q mass 0.154 kcal 0.167 | pred-q mass 0.204 kcal 0.221
+da2_metric_s2: true-q mass 0.165 kcal 0.175 | pred-q mass 0.210 kcal 0.221
+sensor_s0: true-q mass 0.132 kcal 0.145 | pred-q mass 0.180 kcal 0.202
+sensor_s1: true-q mass 0.131 kcal 0.141 | pred-q mass 0.180 kcal 0.194
+sensor_s2: true-q mass 0.133 kcal 0.143 | pred-q mass 0.173 kcal 0.192
+nodepth_s0: true-q mass 0.154 kcal 0.170 | pred-q mass 0.205 kcal 0.222
+nodepth_s1: true-q mass 0.159 kcal 0.170 | pred-q mass 0.211 kcal 0.228
+nodepth_s2: true-q mass 0.164 kcal 0.182 | pred-q mass 0.210 kcal 0.235
+[20:27:53] === done
