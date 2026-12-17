@@ -5,6 +5,9 @@ data/*
 !data/classes.csv
 !data/splits/
 
+# Training runs (checkpoints, logs); summaries are collected into reports/
+runs/
+
 # Python
 __pycache__/
 *.py[cod]

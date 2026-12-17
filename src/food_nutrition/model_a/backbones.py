@@ -18,9 +18,11 @@ def is_vit(model: torch.nn.Module) -> bool:
     return hasattr(model, "num_prefix_tokens")
 
 
-def create(name: str, pretrained: bool = True) -> torch.nn.Module:
+def create(name: str, pretrained: bool = True, **kwargs) -> torch.nn.Module:
+    """kwargs go to timm (e.g. drop_path_rate)."""
     timm_id = BACKBONES[name]
-    kwargs = {"dynamic_img_size": True} if "vit" in timm_id else {}  # ViT at 448x336, not 518x518
+    if "vit" in timm_id:
+        kwargs["dynamic_img_size"] = True  # ViT at 448x336, not 518x518
     return timm.create_model(timm_id, pretrained=pretrained, num_classes=0, **kwargs)
 
 

@@ -18,6 +18,8 @@ dependencies = [
     "tqdm",
     "timm>=1.0.32",
     "scikit-learn>=1.10.0",
+    "transformers>=5.27.1",
+    "optuna>=5.1.0",
 ]
 
 [dependency-groups]

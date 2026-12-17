@@ -44,6 +44,63 @@ def eval_transform(mean, std) -> T.Compose:
     ])
 
 
+def cached_images(split: str) -> np.ndarray:
+    """All images of a split resized to IMG_HW, as a uint8 (N, H, W, 3) memmap.
+
+    Built once (~0.5 GB per 1k images) so training epochs don't re-decode 640x480 PNGs.
+    Row order = split_ids(split).
+    """
+    path = Path(f"data/cache/{split}_{IMG_HW[0]}x{IMG_HW[1]}.npy")
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ids = split_ids(split)
+        arr = np.lib.format.open_memmap(path.with_suffix(".tmp.npy"), mode="w+", dtype=np.uint8,
+                                        shape=(len(ids), *IMG_HW, 3))
+        for i, d in enumerate(ids):
+            img = Image.open(OVERHEAD / d / "rgb.png").convert("RGB")
+            arr[i] = np.asarray(img.resize(IMG_HW[::-1], Image.Resampling.BILINEAR, reducing_gap=None))
+        arr.flush()
+        del arr
+        path.with_suffix(".tmp.npy").rename(path)
+    return np.load(path, mmap_mode="r")
+
+
+def train_transform(mean, std) -> T.Compose:
+    """Augmentations that keep the labels true for an overhead photo.
+
+    Flips (h, v, both = 180° rotation) keep the 4:3 shape; 90° turns would not. Mild affine
+    and brightness/contrast only: no crops that could cut an ingredient out, and no hue shift
+    (colour separates tomato from red pepper).
+    """
+    return T.Compose([
+        T.RandomHorizontalFlip(), T.RandomVerticalFlip(),
+        T.RandomAffine(degrees=10, translate=(0.05, 0.05), scale=(0.9, 1.1)),
+        T.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.1),
+        T.ToDtype(torch.float32, scale=True), T.Normalize(mean, std),
+    ])
+
+
+def cached_eval_transform(mean, std) -> T.Compose:
+    return T.Compose([T.ToDtype(torch.float32, scale=True), T.Normalize(mean, std)])
+
+
+class CachedDishImages(Dataset):
+    """Like DishImages but reads the pre-resized uint8 cache (see cached_images)."""
+
+    def __init__(self, split: str, transform, targets: np.ndarray):
+        self.split, self.transform, self.targets = split, transform, targets
+        self.images = None  # opened lazily so each DataLoader worker gets its own memmap
+
+    def __len__(self) -> int:
+        return len(self.targets)
+
+    def __getitem__(self, i: int):
+        if self.images is None:
+            self.images = cached_images(self.split)
+        img = torch.from_numpy(np.array(self.images[i])).permute(2, 0, 1)  # copy: the memmap is read-only
+        return self.transform(T.functional.to_image(img)), torch.from_numpy(self.targets[i]), i
+
+
 class DishImages(Dataset):
     """Overhead RGB of each dish, its index, and (optionally) its multi-hot target."""
 
