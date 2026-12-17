@@ -1,0 +1,89 @@
+{
+ "table": [
+  {
+   "backbone": "convnext_tiny_in22k",
+   "timm id": "convnext_tiny.fb_in22k_ft_in1k",
+   "val mAP": 0.651,
+   "95% CI": "[0.607, 0.695]",
+   "train mAP": 1.0,
+   "F1 micro @0.5": 0.602,
+   "F1 macro @0.5": 0.513,
+   "F1 micro @best thr": "0.627 (thr 0.32)",
+   "best L2": 1e-05
+  },
+  {
+   "backbone": "convnext_tiny_dinov3",
+   "timm id": "convnext_tiny.dinov3_lvd1689m",
+   "val mAP": 0.637,
+   "95% CI": "[0.597, 0.677]",
+   "train mAP": 0.995,
+   "F1 micro @0.5": 0.591,
+   "F1 macro @0.5": 0.474,
+   "F1 micro @best thr": "0.623 (thr 0.33)",
+   "best L2": 3e-05
+  },
+  {
+   "backbone": "dinov2_vits14",
+   "timm id": "vit_small_patch14_dinov2.lvd142m",
+   "val mAP": 0.66,
+   "95% CI": "[0.618, 0.702]",
+   "train mAP": 0.996,
+   "F1 micro @0.5": 0.603,
+   "F1 macro @0.5": 0.508,
+   "F1 micro @best thr": "0.633 (thr 0.27)",
+   "best L2": 3e-05
+  }
+ ],
+ "diffs": [
+  {
+   "comparison": "dinov2_vits14 - convnext_tiny_in22k",
+   "mAP diff": 0.009,
+   "95% CI": "[-0.019, 0.037]",
+   "share of resamples with diff <= 0": 0.363
+  },
+  {
+   "comparison": "dinov2_vits14 - convnext_tiny_dinov3",
+   "mAP diff": 0.023,
+   "95% CI": "[-0.013, 0.059]",
+   "share of resamples with diff <= 0": 0.208
+  }
+ ],
+ "sweeps": {
+  "convnext_tiny_in22k": {
+   "0.0": 0.6057,
+   "1e-06": 0.632,
+   "3e-06": 0.6426,
+   "1e-05": 0.6511,
+   "3e-05": 0.6481,
+   "0.0001": 0.6377,
+   "0.0003": 0.6128,
+   "0.001": 0.5746,
+   "0.003": 0.5116,
+   "0.01": 0.4607
+  },
+  "convnext_tiny_dinov3": {
+   "0.0": 0.5924,
+   "1e-06": 0.6117,
+   "3e-06": 0.624,
+   "1e-05": 0.6314,
+   "3e-05": 0.6369,
+   "0.0001": 0.6133,
+   "0.0003": 0.5791,
+   "0.001": 0.5414,
+   "0.003": 0.5,
+   "0.01": 0.4506
+  },
+  "dinov2_vits14": {
+   "0.0": 0.6321,
+   "1e-06": 0.6418,
+   "3e-06": 0.6532,
+   "1e-05": 0.6592,
+   "3e-05": 0.66,
+   "0.0001": 0.6419,
+   "0.0003": 0.6062,
+   "0.001": 0.5611,
+   "0.003": 0.5085,
+   "0.01": 0.4532
+  }
+ }
+}

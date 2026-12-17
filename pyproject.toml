@@ -16,6 +16,8 @@ dependencies = [
     "tabulate",
     "requests",
     "tqdm",
+    "timm>=1.0.32",
+    "scikit-learn>=1.10.0",
 ]
 
 [dependency-groups]
