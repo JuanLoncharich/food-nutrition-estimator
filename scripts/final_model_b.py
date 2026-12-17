@@ -24,6 +24,42 @@ from food_nutrition.model_b.data import build_targets, depth_stats, hidden_densi
 from food_nutrition.model_b.train import Config, deploy_density, dish_metrics, fit, make_model, predict
 
 
+def export_optuna(db: Path, report: Path) -> list[str]:
+    """Versionable record of the search: every trial, parameter importances, history plot."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import optuna
+
+    study = optuna.load_study(study_name="model_b", storage=f"sqlite:///{db}")
+    trials = study.trials_dataframe(attrs=("number", "value", "state", "params", "duration", "user_attrs"))
+    trials.to_csv(report / "optuna_trials.csv", index=False)
+    states = trials.state.value_counts().to_dict()
+    try:
+        imp = optuna.importance.get_param_importances(study)
+        imp_md = pd.Series(imp, name="importance").round(3).to_frame().to_markdown()
+    except Exception as e:  # importance needs enough completed trials
+        imp_md = f"(not available: {e})"
+    done = trials[trials.state == "COMPLETE"].sort_values("number")
+    (report / "figures").mkdir(parents=True, exist_ok=True)
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    ax.scatter(done.number, done.value, s=14, color="#2a78d6", label="completed trial")
+    ax.plot(done.number, done.value.cummin(), color="#52514e", lw=1.5, label="best so far")
+    ax.set(xlabel="trial", ylabel="objective (mean %MAE mass, kcal)")
+    ax.set_title("Optuna search for Model B (val)", loc="left", fontweight="bold")
+    ax.legend(frameon=False)
+    ax.grid(color="#e4e3df", lw=0.6)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(report / "figures/optuna_history.png", dpi=130)
+    plt.close(fig)
+    top = done.nsmallest(5, "value")[["number", "value"] + [c for c in done.columns if c.startswith("params_")]]
+    return ["## Optuna search", "", f"Trials by state: {states}. All trials: `optuna_trials.csv`.", "",
+            "![history](figures/optuna_history.png)", "", "Parameter importance (fANOVA):", "", imp_md, "",
+            "Top 5 trials:", "", top.round(4).to_markdown(index=False), ""]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=Path, default=Path("runs/model_b"))
@@ -89,6 +125,8 @@ def main() -> None:
         return t
 
     REPORT.mkdir(parents=True, exist_ok=True)
+    df.to_csv(REPORT / "final_runs.csv", index=False)
+    optuna_lines = export_optuna(RUNS / "optuna.db", REPORT)
     lines = [
         "# Model B: final runs (val)", "",
         f"Best Optuna trial #{best['trial']} (objective {best['objective']:.4f} = mean of mass and kcal %MAE).",
@@ -100,6 +138,7 @@ def main() -> None:
         fmt("pred_q", "").to_markdown(), "",
         f"Model A used: `{meta['model_a']['backbone']}` ({meta['model_a']['loss']}, lr {meta['model_a']['lr']}), "
         f"mean val mAP {meta['model_a']['mean_val_map']:.3f}.", "",
+        *optuna_lines,
     ]
     (REPORT / "final.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))

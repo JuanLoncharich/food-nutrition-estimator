@@ -37,6 +37,7 @@ def load_runs() -> pd.DataFrame:
 def main() -> None:
     (OUT / "figures").mkdir(parents=True, exist_ok=True)
     df = load_runs()
+    df.sort_values(["backbone", "loss", "lr", "seed"]).to_csv(OUT / "finetune_runs.csv", index=False)  # runs/ isn't in git
     probe = pd.DataFrame(json.loads((OUT / "linear_probe.json").read_text())["table"]).set_index("backbone")
     va_ids, Yva = load_targets("val")
     plates = pd.read_csv("data/splits/plates.csv").set_index("dish_id").plate_id.loc[va_ids].to_numpy()

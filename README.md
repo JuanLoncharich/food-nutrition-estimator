@@ -12,6 +12,8 @@ Final project for an AI course.
 Data: [Nutrition5k](https://github.com/google-research-datasets/Nutrition5k)
 (CC BY 4.0), overhead RealSense RGB-D only.
 
+**Project log (decisions, results, lessons): [`docs/BITACORA.md`](docs/BITACORA.md).**
+
 ## Layout
 
 ```
