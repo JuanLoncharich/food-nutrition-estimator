@@ -580,6 +580,36 @@ consultarle; no se repitió.)
   fotos de celular).
 - **Splits por alimento o serie, nunca por foto:** las porciones de una serie son casi gemelas.
 
+### 3.8 Modelo B con queries por nombre sobre Nutrition5k + atlas (2026-12-18, en curso)
+
+**Pedido de Juan:** entrenar con la mayor cantidad posible de imágenes, combinando los dos datasets.
+
+**Datos del atlas** (`src/food_nutrition/atlas.py`): una muestra por foto única (la comida, su
+nombre en castellano y su peso). Quedan afuera los productos de marca (licencia), los "Unidad/pote"
+(envasados que se colaban, como "galleta marinera… 250 g") y **los recortes de cuchara y cucharón**:
+son 3 a 7 veces más anchos que altos, de baja resolución y sin plato, y llevados a 336×448 la comida
+queda en unos pocos píxeles. Quedan **2.482 fotos de 570 alimentos**. Recorte centrado a 4:3
+(tenedor y cuchillo siguen en cuadro, verificado a ojo) y el mismo cache y features que Nutrition5k
+(backbone preentrenado, `_pt`).
+
+**Combinación** (`src/food_nutrition/model_b/combined.py`): una tabla de nombres única (555
+ingredientes de Nutrition5k + "food" + 570 del atlas = 1.126 nombres, SigLIP 2) y un dataset que
+concatena platos y fotos, cada parte con su cache y sus variantes de flip.
+
+**Evaluación honesta:** el 15% de los alimentos del atlas (86 alimentos, 397 fotos) queda afuera,
+separado por alimento, para medir comida argentina **nunca vista**. Corridas
+(`scripts/train_combined.py`):
+- `eval`: Nutrition5k + atlas (sin los 86), semillas 0 y 1.
+- `n5k_only`: solo Nutrition5k, como referencia sin datos argentinos.
+- `final`: **todo** (Nutrition5k + las 2.482 fotos del atlas); la época se elige en el val de
+  Nutrition5k. Es el modelo para usar después; se guarda con su tabla de nombres.
+
+Métricas del atlas: error en gramos por foto, en kcal, error porcentual mediano, % de fotos dentro
+de ±25%, y la correlación de Spearman dentro de cada serie de porciones (¿más comida da más gramos?).
+
+**A revisar antes de un producto:** algunos nombres del atlas mencionan marcas ("tipo Granix"),
+aunque la foto sea comida en un plato. Revisar la lista con el criterio de la licencia.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

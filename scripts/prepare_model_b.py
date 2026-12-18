@@ -29,7 +29,7 @@ import torch.nn.functional as F
 
 from food_nutrition import metrics as M
 from food_nutrition.model_a import backbones
-from food_nutrition.model_a.data import cached_images, load_targets
+from food_nutrition.model_a.data import cached_images, load_classes, load_targets
 from food_nutrition.model_a.model import IngredientClassifier
 from food_nutrition.model_b.data import FLIPS
 
@@ -64,8 +64,7 @@ def main() -> None:
     ap.add_argument("--pretrained", action="store_true", help="backbone as pretrained, not the fine-tuned Model A")
     args = ap.parse_args()
     sel = json.loads(args.selected.read_text())
-    _, Ytr = load_targets(args.splits[0])
-    model = IngredientClassifier(sel["backbone"], Ytr.shape[1], pretrained=args.pretrained)
+    model = IngredientClassifier(sel["backbone"], len(load_classes()), pretrained=args.pretrained)
     if args.pretrained:
         sel = {"backbone": sel["backbone"], "weights": "pretrained (not fine-tuned)"}
     else:
