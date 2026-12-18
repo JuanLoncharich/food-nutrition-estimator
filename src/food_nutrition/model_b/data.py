@@ -157,14 +157,18 @@ class PortionDataset(Dataset):
     def __getitem__(self, i: int):
         v = np.random.randint(self.n_variants) if self.train else 0
         tokens = torch.from_numpy(np.array(self.feats[v, i], dtype=np.float32))
-        if self.depth is not None:
-            d = np.array(self.depth[i], dtype=np.float32)
-            if FLIPS[v]:
-                d = np.flip(d, FLIPS[v]).copy()
-            valid = (d > 0).astype(np.float32)
-            d = np.where(valid > 0, (d - self.mu) / self.sd, 0.0).astype(np.float32)
-            depth = torch.from_numpy(np.stack([d, valid]))
-        else:
-            depth = torch.zeros(0)
+        depth = depth_input(self.depth, i, FLIPS[v], self.mu, self.sd)
         return (tokens, depth, torch.from_numpy(self.t.q_idx[i]), torch.from_numpy(self.t.grams[i]),
                 torch.from_numpy(self.t.density[i]), torch.from_numpy(self.t.dish_totals[i]), i)
+
+
+def depth_input(depth: np.ndarray | None, i: int, flips: tuple, mu: float, sd: float) -> torch.Tensor:
+    """(2, H, W) [normalized depth, valid mask] of dish i, flipped like its image; empty if no depth."""
+    if depth is None:
+        return torch.zeros(0)
+    d = np.array(depth[i], dtype=np.float32)
+    if flips:
+        d = np.flip(d, flips).copy()
+    valid = (d > 0).astype(np.float32)
+    d = np.where(valid > 0, (d - mu) / sd, 0.0).astype(np.float32)
+    return torch.from_numpy(np.stack([d, valid]))

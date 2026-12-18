@@ -35,6 +35,18 @@ def best_global_threshold(Y: np.ndarray, P: np.ndarray) -> tuple[float, float]:
     return float(grid[k]), float(scores[k])
 
 
+def per_class_thresholds(Y: np.ndarray, P: np.ndarray, min_pos: int = 3) -> np.ndarray:
+    """F1-max threshold per class; classes with < min_pos positives keep the best global one."""
+    g_thr, _ = best_global_threshold(Y, P)
+    thr = np.full(Y.shape[1], g_thr)
+    grid = np.linspace(0.05, 0.95, 91)
+    for c in range(Y.shape[1]):
+        if Y[:, c].sum() >= min_pos:
+            f1 = [f1_scores(Y[:, [c]], P[:, [c]], t)["f1_micro"] for t in grid]
+            thr[c] = grid[int(np.argmax(f1))]
+    return thr
+
+
 def bootstrap_by_group(groups: np.ndarray, stat, n: int = 1000, seed: int = 0) -> np.ndarray:
     """Resample whole groups (plates) with replacement and recompute `stat(index_array)`.
 

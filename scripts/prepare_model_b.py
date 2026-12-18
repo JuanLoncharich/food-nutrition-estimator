@@ -29,17 +29,6 @@ CACHE = Path("data/cache")
 SPLITS = ["train", "val", "test", "test_cafe2"]
 
 
-def thresholds(Y: np.ndarray, P: np.ndarray) -> np.ndarray:
-    g_thr, _ = M.best_global_threshold(Y, P)
-    thr = np.full(Y.shape[1], g_thr)
-    grid = np.linspace(0.05, 0.95, 91)
-    for c in range(Y.shape[1]):
-        if Y[:, c].sum() >= 3:
-            f1 = [M.f1_scores(Y[:, [c]], P[:, [c]], t)["f1_micro"] for t in grid]
-            thr[c] = grid[int(np.argmax(f1))]
-    return thr
-
-
 @torch.inference_mode()
 def tokens_and_probs(model: IngredientClassifier, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     bb = model.backbone
@@ -97,7 +86,7 @@ def main() -> None:
     (CACHE / "b_feats_meta.json").write_text(json.dumps({"model_a": sel, "shapes": meta, "grid_hw": grid}, indent=1))
 
     _, Yva = load_targets("val")
-    thr = thresholds(Yva, np.load(CACHE / "a_probs_val.npy"))
+    thr = M.per_class_thresholds(Yva, np.load(CACHE / "a_probs_val.npy"))
     Path("data/model_a_thresholds.json").write_text(json.dumps({"thresholds": thr.round(3).tolist()}))
     print(f"thresholds: median {np.median(thr):.2f}, range {thr.min():.2f}-{thr.max():.2f}")
 

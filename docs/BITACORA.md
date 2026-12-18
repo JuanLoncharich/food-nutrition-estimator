@@ -317,6 +317,38 @@ profundidad predicha. No hay un benchmark estándar de mAP de ingredientes en Nu
 
 ---
 
+### 3.4 Modelo B de punta a punta (2026-12-18, en curso)
+
+**Por qué.** Contra DPF-Nutrition perdemos ~10 puntos en masa. La hipótesis principal: el
+Modelo B mira features congeladas, entrenadas para *reconocer* ingredientes, no para *medir*
+cantidades. DPF entrena todo junto. Acá descongelamos el backbone y lo entrenamos también para
+gramos.
+
+**Cómo** (`src/food_nutrition/model_b/e2e.py`, `scripts/train_e2e_model_b.py`):
+- **Arranque en caliente (LP-FT):** backbone y cabeza de ingredientes del Modelo A elegido, y el
+  Modelo B congelado de la misma profundidad y semilla. Primero se entrena la cabeza sobre
+  features fijas y después se ajusta todo; así el backbone no se "rompe" en los primeros pasos
+  con gradientes de una cabeza aleatoria (Kumar et al. 2022).
+  **Chequeo:** la época 0 reproduce exactamente el resultado congelado (val 15,2% masa,
+  16,7% kcal; mAP 0,7795).
+- Misma arquitectura del Modelo B y misma pérdida que el mejor trial de Optuna. Learning rate
+  por capas en el backbone (la de abajo a 0,03×, como en el Modelo A), AdamW, warmup + coseno,
+  bf16, 30 épocas, flips aplicados igual a imagen y profundidad, más jitter de brillo y
+  contraste solo en la imagen.
+- **Pérdida auxiliar opcional:** `aux` × BCE de ingredientes, para que el backbone no olvide
+  reconocer. Si `aux` > 0, se evalúa también el sistema completo con la **propia** cabeza de
+  ingredientes de la red (`pred_q_own`, umbrales ajustados en val), o sea, una sola red.
+- Elección de la época y de la configuración en val, con el objetivo de ingredientes reales
+  (igual que en Optuna). Test sin tocar.
+
+**Plan de corridas** (`scripts/sweep_e2e_model_b.py all`, unos 10 min por corrida, ~12 corridas):
+1. Profundidad da2_metric, semilla 0: lr {3e-5, 1e-4} × aux {0, 1}.
+2. La mejor combinación con las semillas 1 y 2.
+3. La mejor combinación con el sensor y sin profundidad, 3 semillas cada una: ¿descongelar
+   hace que la profundidad predicha empiece a servir?
+
+Resultados → `reports/model_b/e2e.md` y `e2e_runs.csv` (se completan al terminar).
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |
@@ -359,6 +391,8 @@ profundidad predicha. No hay un benchmark estándar de mAP de ingredientes en Nu
 | D19 | Ganador del Modelo A = mayor val mAP promedio de 3 semillas | | Claude | Regla fija, definida antes de ver los resultados |
 | D20 | Query "hidden" en el Modelo B | ignorar lo invisible | Claude | Si no, subestima siempre ~1–2% |
 | D21 | No agregar por ahora un baseline de regresión directa sobre nuestro split | agregarlo para comparar con justicia | Juan | Pospuesto; queda como idea si se escribe un paper |
+| D22 | Modelo B de punta a punta con arranque en caliente (LP-FT) | entrenar desde cero con el backbone descongelado | Claude | Más estable y más barato; la época 0 sirve de control exacto |
+| D23 | Barrer lr {3e-5, 1e-4} × BCE auxiliar {0, 1} con 1 semilla y luego 3 semillas para la ganadora | Optuna de nuevo | Claude | Cada corrida tarda ~10 min; las dos perillas que más pueden romper el backbone |
 
 ### Ideas para un posible paper (anotadas el 2026-12-17, sin decidir)
 Con el estado actual no se le gana al estado del arte (DPF-Nutrition: 14,7% kcal / 10,6% masa).
@@ -380,7 +414,7 @@ de 2025–26 y redactar. Destino posible: un workshop (MetaFood @CVPR, MADiMa @A
 `reports/pipeline_2026-12-17.log`). Test **todavía sin tocar**.
 
 Posibles mejoras, por orden de impacto esperado (sin decidir):
-1. Entrenar el Modelo B descongelando el backbone (end-to-end), como DPF.
+1. Entrenar el Modelo B descongelando el backbone (end-to-end), como DPF. **En curso (§3.4).**
 2. Un encoder de profundidad más fuerte o a mayor resolución, o DA-V2 Base (licencia NC).
 3. Reducir los errores del Modelo A: umbrales, más resolución, más datos (MM-Food-100K).
 4. Promediar semillas y aplicar flips en inferencia (TTA).
