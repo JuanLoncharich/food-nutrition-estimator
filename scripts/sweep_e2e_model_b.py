@@ -50,7 +50,8 @@ def report() -> None:
     lr, aux = best_setting()
 
     def summary(d: pd.DataFrame, prefixes: list[str]) -> pd.DataFrame:
-        cols = [f"{p}/{n}_pmae" for p in prefixes for n in ("mass", "kcal") if f"{p}/{n}_pmae" in d]
+        cols = [f"{p}/{n}_pmae" for p in prefixes for n in ("mass", "kcal")
+                if f"{p}/{n}_pmae" in d and d[f"{p}/{n}_pmae"].notna().any()]
         g = d.groupby("depth")[cols]
         m, s, n = g.mean(), g.std(), g.size()
         t = pd.DataFrame(index=m.index)
@@ -71,7 +72,7 @@ def report() -> None:
         "trial; layer-wise LR decay on the backbone; aux = weight of the ingredient BCE kept as a second task.",
         "Selection on val by the objective with true ingredients (as in the Optuna search). Test untouched.", "",
         "## Stage 1: LR and auxiliary loss (da2_metric, seed 0)", "",
-        sweep[[c for c in sweep_cols if c in sweep]].round(4).to_markdown(index=False), "",
+        sweep[[c for c in sweep_cols if c in sweep]].assign(lr=sweep.lr.map("{:g}".format)).round(4).to_markdown(index=False), "",
         f"Chosen: lr {lr:g}, aux {aux:g}.", "",
         "## Frozen features (before) vs end to end (after), %MAE ± sd over seeds", "",
         "`true_q` = Model B alone (true ingredient list); `pred_q` = whole system with the frozen Model A's",

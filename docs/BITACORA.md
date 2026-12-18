@@ -317,7 +317,7 @@ profundidad predicha. No hay un benchmark estándar de mAP de ingredientes en Nu
 
 ---
 
-### 3.4 Modelo B de punta a punta (2026-12-18, en curso)
+### 3.4 Modelo B de punta a punta (2026-12-18)
 
 **Por qué.** Contra DPF-Nutrition perdemos ~10 puntos en masa. La hipótesis principal: el
 Modelo B mira features congeladas, entrenadas para *reconocer* ingredientes, no para *medir*
@@ -347,7 +347,35 @@ gramos.
 3. La mejor combinación con el sensor y sin profundidad, 3 semillas cada una: ¿descongelar
    hace que la profundidad predicha empiece a servir?
 
-Resultados → `reports/model_b/e2e.md` y `e2e_runs.csv` (se completan al terminar).
+Un corte de luz (10:45) interrumpió la última corrida (sin profundidad, semilla 2). Se verificó que
+los demás resultados, checkpoints y caches estuvieran intactos, se borró la corrida parcial y se
+reanudó: cada corrida se salta si ya tiene `result.json`.
+
+**Resultados** (val; `reports/model_b/e2e.md`, `e2e_runs.csv`), error de masa / kcal, media de
+3 semillas:
+
+| Profundidad | Congelado, B solo | **De punta a punta, B solo** | Congelado, sistema | **De punta a punta, sistema** |
+|---|---|---|---|---|
+| DA-V2 metric | 15,7% / 16,9% | **14,4% / 15,2%** | 20,6% / 22,3% | **19,9% / 21,4%** |
+| Sin profundidad | 15,9% / 17,4% | **14,4% / 15,3%** | 20,9% / 22,8% | **19,9% / 21,2%** |
+| Sensor | 13,2% / 14,3% | **12,3% / 13,0%** | 17,8% / 19,6% | **17,4% / 19,0%** |
+
+Barrido (da2_metric, semilla 0): las 4 combinaciones de lr {3e-5, 1e-4} × aux {0, 1} empatan
+(objetivo 0,150–0,153). Gana lr 1e-4, aux 0, por un margen que es ruido.
+
+**Lectura:**
+1. **Descongelar ayuda, pero poco:** −1,3/−1,7 puntos el B solo y −0,7/−0,9 el sistema completo.
+   Las semillas varían ±0,1–0,4, así que la mejora es real. Pero la hipótesis "las features
+   congeladas son el cuello de botella" explica una parte chica de la brecha con DPF.
+2. **La profundidad predicha sigue sin aportar** (DA-V2 = sin profundidad: 14,4% vs 14,4%),
+   incluso con el backbone descongelado. La del sensor sí: −2 puntos. El problema es la calidad
+   de la profundidad monocular, no cómo se usa.
+3. **Sin la pérdida auxiliar, la red olvida reconocer ingredientes** (mAP 0,78 → ~0,67). Con
+   aux = 1 lo conserva (0,76–0,77), y usando su **propia** cabeza de ingredientes el sistema
+   completo da 19,7% / 21,9% (lr 3e-5): **igual que con el Modelo A aparte.** Una sola red puede
+   reemplazar a las dos sin perder precisión (más simple y más rápida para una app).
+4. **El mayor costo sigue siendo el reconocimiento:** ~5,5 puntos entre B solo y el sistema
+   completo, igual que con las features congeladas.
 
 ### 3.5 Experimento de fuga: ¿por qué DPF-Nutrition da 10,6%? (2026-12-18, en curso)
 
@@ -437,7 +465,7 @@ de 2025–26 y redactar. Destino posible: un workshop (MetaFood @CVPR, MADiMa @A
 `reports/pipeline_2026-12-17.log`). Test **todavía sin tocar**.
 
 Posibles mejoras, por orden de impacto esperado (sin decidir):
-1. Entrenar el Modelo B descongelando el backbone (end-to-end), como DPF. **En curso (§3.4).**
+1. Entrenar el Modelo B descongelando el backbone (end-to-end), como DPF. **Hecho (§3.4): ayuda ~1 punto.**
 5. Medir cuánto infla un split ingenuo los números del estado del arte. **En curso (§3.5).**
 2. Un encoder de profundidad más fuerte o a mayor resolución, o DA-V2 Base (licencia NC).
 3. Reducir los errores del Modelo A: umbrales, más resolución, más datos (MM-Food-100K).
