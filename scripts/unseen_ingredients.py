@@ -47,6 +47,17 @@ def folds() -> list[frozenset[int]]:
     return [frozenset(int(q) for q in order[k * FOLD_SIZE:(k + 1) * FOLD_SIZE]) for k in range(N_FOLDS)]
 
 
+def selection_targets(held: frozenset[int]):
+    """Val targets used to pick the epoch: held-out queries removed AND their grams/nutrients
+    subtracted from the dish totals. Otherwise the true totals still contain food the model is
+    never asked about, and the selection rewards epochs that inflate the other queries."""
+    full, t = build_text_targets("val"), build_text_targets("val", held)
+    h = np.isin(full.q_idx, list(held))
+    g = np.where(h, full.grams, 0.0)
+    removed = np.concatenate([g.sum(1, keepdims=True), (g[..., None] * full.density).sum(1)], axis=1)
+    return dataclasses.replace(t, dish_totals=(full.dish_totals - removed).astype(np.float32))
+
+
 def stage_runs() -> None:
     best = json.loads(Path("runs/model_b/best_params.json").read_text())
     base = dataclasses.replace(Config(**best["config"]), depth_source=None)
@@ -56,7 +67,7 @@ def stage_runs() -> None:
     for k, held in [(None, frozenset())] + list(enumerate(folds())):
         name = "control" if k is None else f"fold{k}"
         tr = load_split("train", None, True, build_text_targets("train", held), None, FEATS)
-        va_sel = load_split("val", None, False, build_text_targets("val", held), None, FEATS)
+        va_sel = load_split("val", None, False, selection_targets(held), None, FEATS)
         for seed in SEEDS:
             out = RUNS / f"{name}_s{seed}"
             if (out / "result.json").exists():

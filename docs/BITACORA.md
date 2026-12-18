@@ -436,7 +436,7 @@ comparación honesta es por protocolo: con el split aleatorio estamos a ~2,5 pun
 nuestro split, el número publicado más comparable es el de Google con separación por plato
 (18,9% con el sensor; nosotros 17,4%).
 
-### 3.6 Plan v2, paso 1: ¿se puede pesar una comida nunca vista, preguntando por su nombre? (2026-12-18, en curso)
+### 3.6 Plan v2, paso 1: ¿se puede pesar una comida nunca vista, preguntando por su nombre? (2026-12-18)
 
 **Pregunta.** En la v2 (ver `PLAN_V2_COMIDA_ARGENTINA.md`), las queries del Modelo B dejan de ser
 un vector aprendido por clase y pasan a ser el **embedding de texto del nombre** (SigLIP 2,
@@ -464,6 +464,43 @@ el problema; lo que falta son datos de preparaciones con peso.
 - Se verificó que el refactor de `build_targets` da arrays idénticos, y una prueba de 1 época
   de punta a punta.
 
+**Corrección durante el experimento.** En la primera vuelta, la época de los modelos con
+ingredientes escondidos se elegía comparando contra el total real del plato, que incluye la
+comida escondida (que el modelo nunca predice). Eso premiaba épocas que inflan las otras comidas:
+el fold 2 elegía la época 11–13 y no ~35, y lo visto empeoraba (27,3% vs 24,9% del control). Se
+corrigió restando lo escondido del total de selección (desfase verificado: mediana 16% → 0%) y
+se reentrenaron los 6 modelos. El reporte viejo quedó en `runs/unseen/_discarded_selection_bug/`.
+
+**Resultados** (`reports/unseen_ingredients.md`, `.csv`, `_per_ingredient.csv`), media de 3
+folds × 2 semillas, val:
+
+| Para un ingrediente escondido | Error en gramos | Error en kcal |
+|---|---|---|
+| control (entrenado CON él) | 27,6% | 24,5% |
+| **escondido, preguntado por su nombre** | **51,1%** (± 10,4 entre folds) | **48,1%** |
+| escondido, preguntado como "food" genérico | 104,1% | 94,3% |
+| constante (mediana de un ingrediente visible) | 86,2% | 83,0% |
+
+Totales de los platos que contienen algo escondido: control 12,8% / 13,2%; **por nombre
+17,9% / 17,5%**; genérico 21,4% / 21,5% (masa / kcal). En lo no escondido: 25,0% vs 24,9%
+del control (esconder no daña lo demás).
+
+**Lectura:**
+1. **El nombre aporta información real:** baja el error de un ingrediente nunca visto de 86%
+   (constante) a 51%, y a nivel plato de 21,4% (genérico) a 17,9%.
+2. **Pero haberlo visto importa mucho:** 51% contra 28%. A nivel plato, una comida nueva cuesta
+   ~5 puntos (17,9% vs 12,8%).
+3. **Muy heterogéneo:** en 21 de 70 ingredientes, por nombre queda a menos de 10 puntos del
+   control, o mejor: cebolla, ajo, chalota, batata, carne, uvas, nueces, tofu. Falla feo en comidas
+   cuya porción típica no se parece a la de sus vecinos de texto: jícama, arvejas chinas, crema,
+   lima, queso crema, feta (100–700%). El nombre dice *qué es*, no *cuánto se suele servir*.
+   Esconder juntos alimentos muy parecidos (arroz blanco + integral, en el fold 2) también pega.
+4. **Para la comida argentina:** con solo el nombre, la milanesa tendría un error grosero
+   (~50% por ingrediente, ~+5 puntos por plato), mejor que nada pero lejos de lo visto. La pregunta
+   práctica que sigue es **cuántos ejemplos pesados de una comida nueva hacen falta** para acercarse
+   al control.
+
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |
@@ -480,6 +517,11 @@ el problema; lo que falta son datos de preparaciones con peso.
 | Ninguna selección mira test | Toda comparación se hace en val; test se evalúa una vez al final |
 
 ---
+
+- **Selección de época con objetivos que el modelo no puede alcanzar (§3.6).** Si se esconden queries,
+  el total contra el que se elige la época tiene que excluirlas; si no, se eligen épocas que
+  compensan inflando lo demás. Detectado por la época elegida (11 vs ~35) y corregido antes de
+  interpretar.
 
 ## 5. Registro de decisiones
 
