@@ -60,10 +60,12 @@ def text_embeddings() -> np.ndarray:
     return np.load(path)
 
 
-def build_text_targets(split: str, drop: frozenset[int] = frozenset()) -> PortionTargets:
+def build_text_targets(split: str, drop: frozenset[int] = frozenset(),
+                       keep: frozenset[tuple[str, int]] = frozenset()) -> PortionTargets:
     """Queries = visible ingredients by vocabulary index (+ HIDDEN for the invisible part).
     `drop`: ingredient indices removed from the targets (held out from training: the model is
-    never asked about them; the food stays in the photo, unlabelled)."""
+    never asked about them; the food stays in the photo, unlabelled).
+    `keep`: (dish_id, ingredient index) pairs exempt from `drop` (a few labelled examples)."""
     v = vocab()
     row = dict(zip(v.id, range(len(v))))
     lab = split_labels(split)
@@ -71,5 +73,6 @@ def build_text_targets(split: str, drop: frozenset[int] = frozenset()) -> Portio
     assert q.notna().all(), "ingredient missing from the vocabulary"
     q = q.astype(int).where(~lab.ingr_name.isin(UNKNOWN_FOOD), generic_idx()).where(lab.visible, hidden_idx())
     lab = lab.assign(q=q)
-    lab = lab[~lab.q.isin(drop)]
+    kept = pd.Series([(d, q) in keep for d, q in zip(lab.dish_id, lab.q)], index=lab.index, dtype=bool)
+    lab = lab[~lab.q.isin(drop) | kept]
     return targets_from_queries(split, lab, hidden_idx())

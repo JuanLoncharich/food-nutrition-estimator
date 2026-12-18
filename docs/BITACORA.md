@@ -501,6 +501,39 @@ del control (esconder no daña lo demás).
    al control.
 
 
+### 3.6b ¿Cuántos ejemplos pesados necesita una comida nueva? (2026-12-18)
+
+**Diseño** (`unseen_ingredients.py fewshot`): mismo esquema que §3.6, pero a cada ingrediente
+escondido se le devuelve su etiqueta en n platos de train (n = 1, 5, 10, 20; conjuntos anidados,
+orden fijo por ingrediente). En sus demás platos de train sigue sin etiqueta. 3 folds × 4 n × 2
+semillas = 24 corridas, ~20 min. Se dejó un vigilante de temperatura (corta si CPU ≥ 100 °C o GPU
+≥ 90 °C durante 3 min). Máximos de la sesión: CPU 68,9 °C (turbo apagado), GPU 57 °C, RAM 53 °C,
+sin alertas.
+
+**Resultados** (`reports/unseen_fewshot.md`, `.csv`, `figures/unseen_fewshot.png`), val:
+
+| Platos pesados por comida nueva | Error en gramos (comidas nuevas) | Platos con comida nueva: masa / kcal | Comidas a ≤ 10 puntos del control |
+|---|---|---|---|
+| 0 (solo el nombre) | 51,1% | 17,9% / 17,5% | 31% |
+| 1 | 48,9% | 17,7% / 18,1% | 35% |
+| 5 | 41,9% | 15,9% / 16,6% | 55% |
+| **10** | **38,8%** | **14,7% / 15,5%** | **66%** |
+| 20 | 38,5% | 14,6% / 15,4% | 73% |
+| todos (control, mediana 52 platos) | 27,6% | 12,8% / 13,2% | — |
+
+**Lectura:**
+1. **Un ejemplo casi no sirve; 5–10 dan la mayor parte de la mejora.** Con 10 platos, el error
+   de un plato con una comida nueva baja de 17,9% a 14,7%, a 2 puntos del control (12,8%).
+2. **De 10 a 20 se estanca** (38,8% → 38,5%), con una brecha que persiste contra el control
+   (27,6%). Dos posibles causas, sin separar: (a) muchos ingredientes tienen menos de 20 platos y
+   reciben los mismos que con 10; (b) en este diseño, los demás platos con esa comida siguen en
+   train **sin etiqueta**, lo que puede confundir al modelo. Con fotos propias todo estaría
+   etiquetado, así que la brecha real podría ser menor.
+3. **Para la comida argentina:** una regla práctica es **~10 platos pesados por comida nueva**.
+   Como un plato trae varias comidas (milanesa + puré cuentan para las dos), cubrir ~30 comidas
+   típicas son del orden de 100–150 platos. Advertencia: esto está medido dentro de Nutrition5k
+   (misma cámara, misma cafetería); con fotos de celular puede hacer falta más.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |
