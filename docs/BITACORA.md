@@ -580,7 +580,7 @@ consultarle; no se repitió.)
   fotos de celular).
 - **Splits por alimento o serie, nunca por foto:** las porciones de una serie son casi gemelas.
 
-### 3.8 Modelo B con queries por nombre sobre Nutrition5k + atlas (2026-12-18, en curso)
+### 3.8 Modelo B con queries por nombre sobre Nutrition5k + atlas (2026-12-18)
 
 **Pedido de Juan:** entrenar con la mayor cantidad posible de imágenes, combinando los dos datasets.
 
@@ -609,6 +609,35 @@ de ±25%, y la correlación de Spearman dentro de cada serie de porciones (¿má
 
 **A revisar antes de un producto:** algunos nombres del atlas mencionan marcas ("tipo Granix"),
 aunque la foto sea comida en un plato. Revisar la lista con el criterio de la licencia.
+
+**Resultados** (`reports/model_b/combined.md`, `combined_runs.csv`; media de 2 semillas; sin
+alertas de temperatura, CPU máx. 70 °C, GPU máx. 56 °C):
+
+| Corrida | Muestras de train | Nutrition5k val: masa / kcal | **Atlas, comidas nunca vistas: error en gramos** | error mediano por foto | fotos dentro de ±25% | Spearman dentro de cada serie |
+|---|---|---|---|---|---|---|
+| `n5k_only` | 2.326 | 13,4% / 13,9% | 58,6% | 52% | 19% | 0,97 |
+| **`eval`** (N5k + atlas) | 4.411 | 14,4% / 14,8% | **23,4%** | **23%** | **54%** | **0,99** |
+| `final` (todo) | 4.808 | 13,9% / 15,0% | — (no hay atlas afuera) | — | — | — |
+
+**Lectura:**
+1. **Sumar el atlas baja el error en comida argentina nunca vista de 58,6% a 23,4%** (2,5 veces
+   menos), y más de la mitad de las fotos queda dentro de ±25% del peso real (antes 19%).
+2. **Ordena las porciones casi perfecto:** dentro de cada serie (la misma comida de chica a grande),
+   la correlación entre gramos predichos y reales es 0,99. Sin el atlas también ordenaba (0,97),
+   pero con la escala muy errada.
+3. **Costo en Nutrition5k: ~1 punto** (13,4% → 14,4% en masa), del orden de la variación entre
+   semillas (13,1–14,9%). Mezclar dominios casi no daña.
+4. **Sospecha verificada:** aunque el split es por alimento, el 85% de las fotos "nunca vistas" tiene
+   un primo en train (otra preparación de la misma base: brócoli picado vs. en arbolito). En esas el
+   error es 22,8%; en las que **no** tienen primo (n = 58: brownie, chipá, caballa, cheesecake,
+   mostaza, champiñones…) es **28,5%** (sin atlas: 81,5%). La mejora no es solo memoria de primos.
+5. **Límites:** son fotos de estudio, una comida por plato. Falta probar con fotos reales de
+   celular y platos combinados.
+
+**Modelo final** guardado en `runs/combined/final_s0/best.pt` (con `names.csv`: los 1.126 nombres).
+Entrenado con todo: Nutrition5k train + las 2.482 fotos del atlas; la época se eligió en el val de
+Nutrition5k.
+
 
 ## 4. Correcciones metodológicas (y por qué importan)
 
