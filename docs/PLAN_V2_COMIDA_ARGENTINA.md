@@ -6,6 +6,8 @@ empanadas) hace falta reconocer comida fuera de esas 95 clases y estimar sus gra
 documento filtra datos y modelos por licencia (para la materia y para un eventual producto) y
 propone cómo adaptar lo que ya tenemos.
 
+**Versión vigente: §2 en adelante (red liviana, sin VLM en la app).**
+
 > **No es asesoramiento legal.** Las licencias se verificaron en fuentes públicas el
 > 2026-12-18. Varias tienen datos contradictorios o sin confirmar en el archivo LICENSE
 > original. Antes de vender algo, hay que revisar cada licencia en su fuente y consultar a
@@ -55,98 +57,100 @@ propone cómo adaptar lo que ya tenemos.
 materia para experimentos y comparaciones, en entrenamientos separados, sin mezclarlos en los
 pesos que se venderían.
 
-## 2. Qué cambia respecto del v1
+## 2. Decisión: una sola red liviana, sin VLM en la app (2026-12-18)
 
-| Pieza | v1 (hoy) | v2 |
+Un VLM (Qwen3-VL-8B: ~8.000 M de parámetros, ~16 GB, segundos por foto, servidor con GPU) es
+demasiado pesado para inferencia. **La app corre una sola red chica** (ConvNeXt-T, ~28 M de
+parámetros, milisegundos por foto, exportable a celular). El vocabulario abierto sale de
+**embeddings de texto calculados una sola vez y guardados**: el modelo de texto nunca corre en la
+app. El VLM queda, si hace falta, **solo como "profesor" offline** para etiquetar fotos de
+entrenamiento (destilación).
+
+| Pieza | v1 (hoy) | v2 liviana |
 |---|---|---|
-| Qué hay | Modelo A: 95 clases fijas | **VLM** (Qwen3-VL o API) con vocabulario abierto, anclado a la tabla de composición |
-| Dónde está | implícito en la atención | **máscara por comida** (SAM 2, con la caja que da el VLM) |
-| Cuántos gramos | Modelo B: una query aprendida por clase | **Modelo B con queries de texto**: embedding del nombre (SigLIP 2) + la máscara, así sirve para comida nueva |
-| Escala | cámara fija a 36 cm (Nutrition5k) | **objeto de referencia** en la foto (plato estándar, tenedor, tarjeta) o profundidad del celular si tiene LiDAR; protocolo fijo como respaldo |
+| Qué hay | Modelo A: cabeza lineal de 96 clases | **cabeza "por nombre"**: las features de la foto se comparan con los vectores de texto guardados de cada comida |
+| Cuántos gramos | Modelo B: una query aprendida por clase | **Modelo B con queries de texto** (los mismos vectores guardados) |
+| Redes en la app | dos backbones (A y features cacheadas para B) | **una sola**, compartida: ya medimos que rinde igual (§3.4, `pred_q_own`) |
+| Escala | cámara fija a 36 cm | protocolo de foto + plato o cubierto como referencia (a estudiar) |
 | Nutrientes | tabla de Nutrition5k | ARGENFOODS / SARA2, con USDA FDC de respaldo |
+| Agregar una comida | reentrenar | **agregar su nombre a la lista**; mejora con unos pocos ejemplos |
 
-## 3. Arquitectura v2
+## 3. Arquitectura
 
 ```
-foto ──► VLM (Qwen3-VL) ──► lista de comidas + caja de cada una
-              │                     │
-              │            elegir la entrada de la tabla (recuperación por texto:
-              │            top-k por embeddings, el VLM elige) ← el usuario puede corregir
-              ▼                     ▼
-        SAM 2 (caja → máscara)     embedding de texto del nombre (SigLIP 2)
-              │                     │
-              ▼                     ▼
-   backbone (DINOv2/DINOv3) ─► Modelo B v2: query = texto + máscara
-                                  cross-attention a los tokens de imagen
-                                  → gramos por comida (+ incertidumbre)
-                                            │
-                                            ▼
-                         gramos × nutrientes/g (tabla) → kcal y macros
+                          (offline, una vez)
+lista de comidas ──► SigLIP 2 texto ──► tabla de vectores T  (N comidas × 768, unos MB)
+
+                          (en la app, por foto)
+foto ──► ConvNeXt-T ──► tokens de imagen (10×14) ──┬─► pooling ─► proyección ─► similitud con T
+                                                   │                           ─► comidas presentes
+                                                   │                              (el usuario confirma)
+                                                   └─► Modelo B: query = proyección(T[comida])
+                                                        cross-attention a los tokens
+                                                        ─► gramos por comida (+ intervalo)
+gramos × nutrientes/g (tabla) ─► kcal y macros
 ```
 
-### Modelo B v2: qué se cambia del actual
-1. **Query:** `nn.Embedding(n_clases)` pasa a `Linear(embedding_de_texto)`. Ventaja inmediata:
-   en Nutrition5k se puede entrenar con los **555 ingredientes** por nombre, no con 95 clases +
-   `other`.
-2. **Máscara:** cada query se suma con la máscara de su comida resumida en la grilla de tokens
-   (o se usa como sesgo de atención), así "sabe dónde mirar".
-3. **Salida con incertidumbre:** media y dispersión (pérdida tipo Gaussian NLL o cuantiles), para
-   decir "150–190 g" y no un número suelto.
-4. **Opcional, para generalizar a comida nueva:** cabeza "física": gramos = área real × altura
-   media × densidad aparente. El área sale de la máscara y la escala, y la altura la predice la
-   red. Pide densidades aparentes por alimento (existe la FAO/INFOODS Density Database; la
-   licencia no está verificada).
+### Cambios de código respecto del v1
+1. **Modelo B:** `nn.Embedding(n_clases)` → `Linear(vector_de_texto)`. HIDDEN sigue siendo una query
+   aprendida aparte. En Nutrition5k se puede entrenar con los ingredientes por nombre (169 con ≥ 5
+   platos en train), no con 95 clases + `other`.
+2. **Reconocimiento:** la capa lineal de 96 salidas se reemplaza por proyección + similitud
+   (escalada) contra T. Se entrena con la misma BCE. Una clase nueva = una fila nueva en T.
+3. **Una red:** el backbone se comparte; la pérdida es la del modelo de punta a punta con
+   `aux` > 0 (ya implementado en `train_e2e_model_b.py`).
+4. **Incertidumbre (después):** media y dispersión de gramos (Gaussian NLL o cuantiles).
 
-### Qué se reutiliza del repo
-- **Todo el andamiaje:** descarga, tablas validadas, splits agrupados (la lección de la fuga),
-  métricas, bootstrap por plato, bitácora.
-- `PortionModel`, `portion_loss` (ponderación gramos/kcal), `fit`, el entrenamiento de punta a
-  punta y Optuna: se adaptan las queries, no se reescribe.
-- **El protocolo de evaluación** "ingredientes reales vs predichos" pasa a ser "con corrección
-  del usuario vs automático", la métrica natural del producto.
-- **Modelo A (95 clases):** queda como baseline rápido y para el benchmark de Nutrition5k. En v2
-  lo reemplaza el VLM.
-- **Depth Anything:** se deja de lado (no aportó). La escala se resuelve con referencia.
+### Qué se reutiliza
+Prácticamente todo: datos, splits agrupados, métricas, bootstrap, `PortionModel`,
+`portion_loss`, `fit`, el entrenamiento de punta a punta y Optuna. Depth Anything se deja de lado:
+no aportó (§3.4) y suma un modelo más en la app.
 
-**Conclusión: no se tira nada. Se cambia la entrada del Modelo B y se agrega el VLM adelante.**
+### Lo que mostró la demo de embeddings (scratch, 2026-12-18)
+SigLIP 2 entiende comida argentina y en castellano: milanesa ↔ schnitzel 0,92, puré de papa ↔
+mashed potatoes 0,92, ñoquis ↔ gnocchi 0,95. Pero todo lo que es comida queda "cerca"
+(0,76–0,92), y entre los 169 ingredientes que Nutrition5k realmente enseña, las preparaciones
+argentinas no tienen buenos vecinos (empanada → steak/pizza; tarta de verdura → pizza/tortilla).
+**El nombre no es el problema; lo que falta son datos de preparaciones con peso.**
 
-## 4. Entrenamiento
+## 4. Datos: qué se suma y cuándo
 
-| Etapa | Datos | Qué se entrena | Qué se mide |
+| Para qué | Fuente | Licencia | Cuándo |
 |---|---|---|---|
-| 0. Baselines | 20–50 platos propios pesados | nada | VLM zero-shot (Claude/GPT/Qwen3-VL pidiendo gramos) vs balanza; v1 en lo que cubre |
-| 1. Queries de texto | Nutrition5k (555 ingredientes) | Modelo B v2 sobre features congeladas, después de punta a punta | igual que v1 en val; **y un split de ingredientes no vistos** (se sacan ingredientes enteros de train) para medir si generaliza a comida nueva |
-| 2. Multi-dominio | + Intake24 + ASA24 (+ FPB y NutritionVerse solo en la versión de la materia) | mismo modelo; una "fuente" como token | error por fuente; cuánto ayuda sumar datos |
-| 3. Pipeline completo | VLM + SAM 2 + Modelo B v2 | nada nuevo (o LoRA al VLM si reconoce mal) | platos propios: automático vs con corrección |
-| 4. Argentina | Smart24Food (si se consigue) + platos propios | ajuste fino | error en comida argentina |
+| Gramos | **Nutrition5k** (ya está) | CC BY 4.0 | pasos 1–2 |
+| Gramos de preparaciones | **Intake24**, fotos de porciones (series "as served" con peso; repositorio enlazado en su página de recursos) | Open Government Licence (confirmar el LICENSE del repo de imágenes) | paso 3 |
+| Gramos de preparaciones | ASA24 (>17k imágenes) | "freely available"; confirmar términos | paso 3, si Intake24 no alcanza |
+| Gramos argentinos | Smart24Food | ❓ pedir | cuando respondan |
+| Gramos, solo para la materia | Food Portion Benchmark, NutritionVerse-Real | NC | comparaciones, entrenamientos separados |
+| Reconocer comida argentina (solo etiquetas) | fotos propias, Open Images (CC BY, verificar foto por foto), etiquetadas por un VLM offline | depende de la fuente | paso 4 |
+| Nutrientes | ARGENFOODS / SARA2, USDA FDC | ⚠️ / CC0 | paso 4 |
 
-**Splits sin fuga:** en las series de porciones (Intake24, ASA24, Smart24Food) la misma comida
-aparece en varios pesos. Hay que separar **por alimento o serie**, nunca por imagen; si no, se
-repite el problema de Nutrition5k.
+**Splits sin fuga en las series de porciones:** la misma comida aparece en varios pesos, así que
+hay que separar **por alimento o serie**, nunca por foto.
 
-**Alternativa a comparar:** ajustar el VLM directamente (Qwen3-VL-8B con QLoRA entra en 16 GB)
-para que devuelva comidas + gramos. Es la otra arquitectura posible; vale como baseline fuerte
-contra el sistema modular.
+## 5. Próximos pasos
 
-## 5. Lo que no se puede evitar
-- **Un set de prueba propio** (50–100 platos argentinos pesados por ingrediente). Sin eso no hay
-  forma honesta de afirmar que funciona con comida argentina real. Es mucho menos trabajo que un
-  set de entrenamiento.
-- **Pedir permisos:** Smart24Food (fabio.pacheco@uap.edu.ar), MetaFood3D (Purdue), términos de
-  ASA24 (NCI) y de ARGENFOODS (UNLu).
+| Paso | Qué | Datos nuevos | Máquina | Qué responde |
+|---|---|---|---|---|
+| **1** | Modelo B con queries de texto + **ingredientes escondidos** | ninguno | ~1–2 h | ¿el nombre alcanza para pesar comida no vista? |
+| **2** | Red única: reconocimiento "por nombre" + gramos | ninguno | ~2–3 h | ¿una red liviana con vocabulario abierto rinde como el v1? ¿reconoce algo de lo escondido (zero-shot)? |
+| **3** | Sumar Intake24 | descarga + inspección | ~2–4 h | ¿sumar preparaciones de otra fuente mejora lo no visto? |
+| **4** | Comida argentina | fotos propias chicas (20–50 platos pesados) + etiquetas | — | ¿cuánto se cae fuera de Nutrition5k? |
+| aparte | Cierre del v1: evaluar test una sola vez | — | minutos | número final para el informe de la materia |
+
+Cada paso se decide con el resultado del anterior; nada se lanza sin entender qué mide.
 
 ## 6. Producto (si algún día)
-- **Costo por foto:** VLM por API ~centavos de dólar; Qwen3-VL local pide un servidor con GPU.
-  En el celular hoy no entra un VLM bueno: el modelo de gramos sí (ConvNeXt-T es chico).
-- **Privacidad:** las fotos de comida son datos de salud. Si van a una API de terceros, decirlo y
-  pedir consentimiento.
-- **Regulación:** si se promociona para diabetes (conteo de carbohidratos para dosificar
-  insulina), puede entrar en software médico (ANMAT). Como herramienta de bienestar general es
-  más simple.
+- **Inferencia:** una ConvNeXt-T exportada (ONNX / Core ML / TFLite) corre en el celular. Sin
+  servidor, sin costo por foto, y la foto no sale del teléfono (privacidad).
+- **Backbone:** DINOv3 permite uso comercial pero con licencia propia (revisión legal).
+  Alternativas Apache: DINOv2, o el encoder de imagen de SigLIP 2.
+- **Regulación:** si se promociona para diabetes (dosis de insulina), puede entrar en software
+  médico (ANMAT). Como herramienta de bienestar general es más simple.
 
 ## Fuentes
 - Licencias de datos: [Nutrition5k (paper)](https://arxiv.org/abs/2103.03375) ·
-  [Intake24, recursos abiertos](https://intake24.com/resources) ·
+  [Intake24, recursos abiertos](https://intake24.com/resources) · [Intake24, imágenes de porciones (CLI)](https://docs.intake24.org/cli/find-portion-images) · [Open Images](https://research.google/blog/open-images-v7-now-featuring-point-labels/) ·
   [ASA24, imágenes de porciones](https://epi.grants.cancer.gov/asa24/resources/portionsize.html) ·
   [Smart24Food Atlas](https://pmc.ncbi.nlm.nih.gov/articles/PMC13614558/) y
   [registro en Zenodo](https://zenodo.org/records/22134022) ·

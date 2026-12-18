@@ -481,6 +481,7 @@ nuestro split, el número publicado más comparable es el de Google con separaci
 | D22 | Modelo B de punta a punta con arranque en caliente (LP-FT) | entrenar desde cero con el backbone descongelado | Claude | Más estable y más barato; la época 0 sirve de control exacto |
 | D23 | Barrer lr {3e-5, 1e-4} × BCE auxiliar {0, 1} con 1 semilla y luego 3 semillas para la ganadora | Optuna de nuevo | Claude | Cada corrida tarda ~10 min; las dos perillas que más pueden romper el backbone |
 | D24 | Medir la fuga reentrenando con un split aleatorio por plato del mismo conjunto de platos | creerle a la comparación directa con DPF | Juan (propuesto por Claude) | Explica la brecha con DPF; usa solo train+val, test sigue intacto |
+| D25 | v2 liviana: una sola red (ConvNeXt-T) con vocabulario abierto por embeddings de texto precalculados; VLM solo offline como profesor | VLM (Qwen3-VL-8B) en cada foto | Juan | Un VLM es ~300 veces más grande y pide servidor; la red única ya rindió igual que dos modelos (§3.4) |
 
 ### Ideas para un posible paper (anotadas el 2026-12-17, sin decidir)
 Con el estado actual no se le gana al estado del arte (DPF-Nutrition: 14,7% kcal / 10,6% masa).
@@ -516,10 +517,10 @@ Pendiente para la comparación final con el estado del arte:
 
 **Próximo paso propuesto (2026-12-18): v2 para comida argentina.** Análisis de licencias
 (materia vs producto), datasets que sirven y arquitectura en
-[`PLAN_V2_COMIDA_ARGENTINA.md`](PLAN_V2_COMIDA_ARGENTINA.md). Resumen: VLM con vocabulario abierto
-para reconocer, Modelo B con queries de texto + máscara para los gramos, entrenado solo con datos
-de licencia comercial (Nutrition5k, Intake24, ASA24) en la versión producto. Se reutiliza casi
-todo el v1.
+[`PLAN_V2_COMIDA_ARGENTINA.md`](PLAN_V2_COMIDA_ARGENTINA.md). Decisión (D25): una sola red liviana
+con vocabulario abierto vía embeddings de texto precalculados (sin VLM en la app); datos de
+licencia comercial (Nutrition5k, Intake24, ASA24) para la versión producto. Se reutiliza casi
+todo el v1. Próximo paso: queries de texto + ingredientes escondidos (solo Nutrition5k).
 
 *Esta sección se actualiza con los resultados al terminar.*
 
