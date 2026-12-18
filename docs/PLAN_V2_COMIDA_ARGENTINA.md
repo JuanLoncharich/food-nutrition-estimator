@@ -24,7 +24,7 @@ propone cómo adaptar lo que ya tenemos.
 | **Nutrition5k** | 5k platos cenitales RGB-D, gramos por ingrediente (555 ingredientes) | CC BY 4.0 (según mirrors; confirmar el LICENSE del repo de Google) | ✅ | ✅ con atribución |
 | **Intake24**, fotos de porciones | >2.500 fotos de porciones con peso conocido, de >2.800 alimentos (británicos) | Open Government Licence (UK) | ✅ | ✅ con atribución |
 | **ASA24**, fotos de porciones | >17.000 imágenes de porciones ligadas a FNDDS (USDA), hechas por Baylor y Westat | "freely available for use" (NCI); sin licencia formal | ✅ | ⚠️ confirmar términos con NCI |
-| **Smart24Food Atlas** | 3.273 fotos de 998 alimentos argentinos, porciones pesadas, 45° con tenedor y cuchillo | fotos: ❓ (el paper es CC BY; las imágenes no se pueden descargar) | ❓ pedir | ❓ pedir o colaborar |
+| **Smart24Food Atlas** | 3.327 imágenes de 600 alimentos argentinos (series de ~5 porciones pesadas), 45° con tenedor y cuchillo; base de datos SQLite de 1,3 MB en la app web | **CC BY 4.0** para el material original ([licencia](https://smart24food.uap.edu.ar/atlas/license/es.html), verificada 2026-12-18); las fotos de **productos de marca** quedan excluidas | ✅ | ✅ con atribución, sin las de marca |
 | Food Portion Benchmark (FPB) | 14k imágenes, 138 clases, pesos de laboratorio | CC BY-NC 4.0 | ✅ | ❌ |
 | NutritionVerse-Real / 3D | 889 fotos reales / 105 modelos 3D con peso | CC BY-NC-SA 4.0 | ✅ | ❌ |
 | NutritionVerse-Synth | 85k imágenes sintéticas | sin licencia explícita (derivado de NV-3D, NC) | ⚠️ | ❌ |
@@ -120,7 +120,7 @@ argentinas no tienen buenos vecinos (empanada → steak/pizza; tarta de verdura 
 | Gramos | **Nutrition5k** (ya está) | CC BY 4.0 | pasos 1–2 |
 | Gramos de preparaciones | **Intake24**, fotos de porciones (series "as served" con peso; repositorio enlazado en su página de recursos) | Open Government Licence (confirmar el LICENSE del repo de imágenes) | paso 3 |
 | Gramos de preparaciones | ASA24 (>17k imágenes) | "freely available"; confirmar términos | paso 3, si Intake24 no alcanza |
-| Gramos argentinos | Smart24Food | ❓ pedir | cuando respondan |
+| Gramos argentinos | **Smart24Food** (CC BY 4.0, sin productos de marca) | ✅ | paso 3, junto con Intake24 |
 | Gramos, solo para la materia | Food Portion Benchmark, NutritionVerse-Real | NC | comparaciones, entrenamientos separados |
 | Reconocer comida argentina (solo etiquetas) | fotos propias, Open Images (CC BY, verificar foto por foto), etiquetadas por un VLM offline | depende de la fuente | paso 4 |
 | Nutrientes | ARGENFOODS / SARA2, USDA FDC | ⚠️ / CC0 | paso 4 |
