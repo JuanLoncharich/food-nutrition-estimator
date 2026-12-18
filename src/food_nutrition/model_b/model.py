@@ -34,11 +34,15 @@ class PortionModel(nn.Module):
 
     depth_fusion: None (no depth), "sum" (depth added to the aligned image tokens) or
     "concat" (depth tokens appended as extra memory, with a type embedding).
+
+    query_text: optional (n_names, text_dim) fixed text embeddings. Then query i < n_names is
+    asked for by its *name* (a learned projection of its embedding, so unseen foods can be
+    asked about too) and index n_names is HIDDEN (a learned vector); n_query_types is ignored.
     """
 
     def __init__(self, n_query_types: int, img_dim: int, grid_hw: tuple[int, int], d_model: int = 256,
                  n_layers: int = 3, n_heads: int = 8, ff_mult: int = 4, dropout: float = 0.1,
-                 depth_fusion: str | None = "sum"):
+                 depth_fusion: str | None = "sum", query_text: torch.Tensor | None = None):
         super().__init__()
         n_tok = grid_hw[0] * grid_hw[1]
         self.img_proj = nn.Sequential(nn.LayerNorm(img_dim), nn.Linear(img_dim, d_model))
@@ -47,7 +51,13 @@ class PortionModel(nn.Module):
         if depth_fusion:
             self.depth_enc = DepthEncoder(d_model, grid_hw)
             self.type_emb = nn.Parameter(torch.zeros(2, d_model))
-        self.query_emb = nn.Embedding(n_query_types, d_model)
+        if query_text is None:
+            self.query_text = None
+            self.query_emb = nn.Embedding(n_query_types, d_model)
+        else:
+            self.register_buffer("query_text", query_text.float())
+            self.query_proj = nn.Sequential(nn.LayerNorm(query_text.shape[1]), nn.Linear(query_text.shape[1], d_model))
+            self.hidden_query = nn.Parameter(torch.randn(d_model) * 0.02)
         layer = nn.TransformerDecoderLayer(d_model, n_heads, d_model * ff_mult, dropout,
                                            batch_first=True, norm_first=True, activation="gelu")
         self.decoder = nn.TransformerDecoder(layer, n_layers)
@@ -61,6 +71,13 @@ class PortionModel(nn.Module):
         elif self.depth_fusion == "concat":
             mem = torch.cat([mem + self.type_emb[0], self.depth_enc(depth) + self.pos + self.type_emb[1]], dim=1)
         pad = q_idx < 0
-        h = self.decoder(self.query_emb(q_idx.clamp(min=0)), mem, tgt_key_padding_mask=pad)
+        h = self.decoder(self.embed_queries(q_idx.clamp(min=0)), mem, tgt_key_padding_mask=pad)
         grams = F.softplus(self.head(h).squeeze(-1)) * GRAM_SCALE
         return grams.masked_fill(pad, 0.0)
+
+    def embed_queries(self, q: torch.Tensor) -> torch.Tensor:
+        if self.query_text is None:
+            return self.query_emb(q)
+        n = self.query_text.shape[0]
+        e = self.query_proj(self.query_text[q.clamp(max=n - 1)])
+        return torch.where((q == n)[..., None], self.hidden_query.to(e.dtype).expand_as(e), e)

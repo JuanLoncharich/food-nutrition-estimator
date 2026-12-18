@@ -14,6 +14,9 @@
 Other splits / another Model A (e.g. the leakage experiment):
     uv run scripts/prepare_model_b.py --selected runs/leakage/model_a_selected.json \
         --splits train_rnd val_rnd --val-split val_rnd --tag _rnd
+
+Backbone as pretrained, never fine-tuned on our labels (tokens only, no probabilities/thresholds):
+    uv run scripts/prepare_model_b.py --pretrained --splits train val --feats-suffix _pt --tag _pt
 """
 
 import argparse
@@ -57,12 +60,16 @@ def main() -> None:
     ap.add_argument("--splits", nargs="+", default=SPLITS, help="the first one is the training split")
     ap.add_argument("--val-split", default="val", help="split the thresholds are tuned on")
     ap.add_argument("--tag", default="", help="suffix of the meta and thresholds files")
+    ap.add_argument("--feats-suffix", default="", help="suffix of the token cache files")
+    ap.add_argument("--pretrained", action="store_true", help="backbone as pretrained, not the fine-tuned Model A")
     args = ap.parse_args()
     sel = json.loads(args.selected.read_text())
-    ckpt = torch.load(sel["checkpoint"], map_location="cpu")
     _, Ytr = load_targets(args.splits[0])
-    model = IngredientClassifier(sel["backbone"], Ytr.shape[1], pretrained=False)
-    model.load_state_dict(ckpt["model"])
+    model = IngredientClassifier(sel["backbone"], Ytr.shape[1], pretrained=args.pretrained)
+    if args.pretrained:
+        sel = {"backbone": sel["backbone"], "weights": "pretrained (not fine-tuned)"}
+    else:
+        model.load_state_dict(torch.load(sel["checkpoint"], map_location="cpu")["model"])
     model = model.cuda().eval().to(memory_format=torch.channels_last)
     mean, std = backbones.norm_stats(model.backbone)
     mean_t = torch.tensor(mean, device="cuda").view(1, 3, 1, 1)
@@ -82,13 +89,14 @@ def main() -> None:
                 with torch.autocast("cuda", dtype=torch.bfloat16):
                     tok, p = tokens_and_probs(model, x)
                 if feats is None:
-                    feats = np.lib.format.open_memmap(CACHE / f"b_feats_{split}.npy", mode="w+", dtype=np.float16,
+                    feats = np.lib.format.open_memmap(CACHE / f"b_feats_{split}{args.feats_suffix}.npy", mode="w+", dtype=np.float16,
                                                       shape=(len(variants), len(imgs), *tok.shape[1:]))
                 feats[v, s:s + len(x)] = tok.cpu().numpy().astype(np.float16)
                 if v == 0:
                     probs.append(p.cpu().numpy())
         feats.flush()
-        np.save(CACHE / f"a_probs_{split}.npy", np.concatenate(probs))
+        if not args.pretrained:
+            np.save(CACHE / f"a_probs_{split}.npy", np.concatenate(probs))
         meta[split] = list(feats.shape)
         print(f"{split:<10} tokens {feats.shape}", flush=True)
     T = meta[args.splits[0]][2]
@@ -96,6 +104,8 @@ def main() -> None:
     assert grid[0] * grid[1] == T, f"token grid {grid} != {T} tokens"
     (CACHE / f"b_feats_meta{args.tag}.json").write_text(json.dumps({"model_a": sel, "shapes": meta, "grid_hw": grid}, indent=1))
 
+    if args.pretrained:
+        return
     _, Yva = load_targets(args.val_split)
     thr = M.per_class_thresholds(Yva, np.load(CACHE / f"a_probs_{args.val_split}.npy"))
     Path(f"data/model_a_thresholds{args.tag}.json").write_text(json.dumps({"thresholds": thr.round(3).tolist()}))

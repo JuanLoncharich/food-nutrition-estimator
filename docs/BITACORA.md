@@ -436,6 +436,34 @@ comparación honesta es por protocolo: con el split aleatorio estamos a ~2,5 pun
 nuestro split, el número publicado más comparable es el de Google con separación por plato
 (18,9% con el sensor; nosotros 17,4%).
 
+### 3.6 Plan v2, paso 1: ¿se puede pesar una comida nunca vista, preguntando por su nombre? (2026-12-18, en curso)
+
+**Pregunta.** En la v2 (ver `PLAN_V2_COMIDA_ARGENTINA.md`), las queries del Modelo B dejan de ser
+un vector aprendido por clase y pasan a ser el **embedding de texto del nombre** (SigLIP 2,
+calculado una vez y guardado). Si funciona, se puede preguntar por comida que el modelo nunca vio
+(milanesa) a través de su nombre.
+
+**Demo previa (scratch).** SigLIP 2 entiende comida argentina en castellano (milanesa ↔ schnitzel
+0,92; ñoquis ↔ gnocchi 0,95), pero entre los 169 ingredientes que Nutrition5k realmente enseña,
+las preparaciones argentinas no tienen buenos vecinos (empanada → steak/pizza). El nombre no es
+el problema; lo que falta son datos de preparaciones con peso.
+
+**Diseño** (`src/food_nutrition/model_b/text_queries.py`, `scripts/unseen_ingredients.py`):
+- **Queries por nombre:** cada ingrediente visible es una query con su nombre (ya no hay 95 clases
+  + `other`). HIDDEN sigue siendo un vector aprendido. Cambio en `PortionModel`: parámetro
+  opcional `query_text`.
+- **Features del backbone *preentrenado*, no del Modelo A ajustado:** el Modelo A vio las
+  etiquetas de todos los ingredientes, así que sus features ya "conocen" lo que se esconde (fuga).
+  Cache `b_feats_{train,val}_pt.npy` (`prepare_model_b.py --pretrained`).
+- **3 folds de 25 ingredientes escondidos** (de los visibles en ≥ 10 platos de train, semilla 0).
+  Se sacan de los targets de train y del val usado para elegir la época; la comida sigue en la
+  foto, sin etiqueta. Semillas 0 y 1. Sin profundidad (no aportó, §3.4) y la mejor config de Optuna.
+- **Cada ingrediente escondido se pregunta (a) por su nombre y (b) como "food" genérico.** Se
+  compara con (c) un control entrenado con todo y (d) una constante (mediana de gramos de un
+  ingrediente visible). (a) vs (b): ¿el nombre aporta? (a) vs (c): ¿cuánto cuesta no haberlo visto?
+- Se verificó que el refactor de `build_targets` da arrays idénticos, y una prueba de 1 época
+  de punta a punta.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

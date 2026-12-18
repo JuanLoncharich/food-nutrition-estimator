@@ -75,9 +75,9 @@ def deploy_density(t: PortionTargets, hidden_dens: np.ndarray) -> np.ndarray:
     return d
 
 
-def make_model(cfg: Config, n_query_types: int, img_dim: int, grid_hw) -> PortionModel:
+def make_model(cfg: Config, n_query_types: int, img_dim: int, grid_hw, query_text=None) -> PortionModel:
     return PortionModel(n_query_types, img_dim, grid_hw, cfg.d_model, cfg.n_layers, cfg.n_heads, cfg.ff_mult,
-                        cfg.dropout, cfg.depth_fusion if cfg.depth_source else None)
+                        cfg.dropout, cfg.depth_fusion if cfg.depth_source else None, query_text)
 
 
 @torch.no_grad()
@@ -94,13 +94,14 @@ def predict(model, ds: PortionDataset, device: str, q_override: np.ndarray | Non
 
 
 def fit(cfg: Config, train_ds: PortionDataset, val_ds: PortionDataset, grid_hw, device: str = "cuda",
-        report=None) -> tuple[dict, dict, list[dict]]:
+        report=None, query_text=None) -> tuple[dict, dict, list[dict]]:
     """Train; after each epoch evaluate dish totals on val (true queries). `report(epoch, objective)`
-    may raise to stop early (Optuna pruning). Returns (best metrics, best state_dict, history)."""
+    may raise to stop early (Optuna pruning). `query_text`: see PortionModel.
+    Returns (best metrics, best state_dict, history)."""
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
     t = train_ds.t
-    model = make_model(cfg, t.hidden_idx + 1, train_ds.feats.shape[-1], grid_hw).to(device)
+    model = make_model(cfg, t.hidden_idx + 1, train_ds.feats.shape[-1], grid_hw, query_text).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     loader = DataLoader(train_ds, batch_size=cfg.batch_size, shuffle=True, drop_last=True, num_workers=4,
                         persistent_workers=True, generator=torch.Generator().manual_seed(cfg.seed))

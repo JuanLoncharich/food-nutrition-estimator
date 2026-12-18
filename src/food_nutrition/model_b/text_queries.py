@@ -1,0 +1,75 @@
+"""Model B asked by ingredient *name*: queries are text embeddings instead of learned class vectors.
+
+Every visible ingredient of a dish becomes a query (no 95-class vocabulary, no `other`): its
+name goes through a text encoder (SigLIP 2) once, offline, and the resulting vector is what the
+model receives. A food never seen in training can then still be asked about, through its name.
+
+Query indices: 0..n-1 = the ingredients of data/ingredients_vocab.csv (row order), n = GENERIC
+("food", also used for the unnamed `deprecated` ingredient), n+1 = HIDDEN (invisible part).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+
+from food_nutrition.labels import UNKNOWN_FOOD
+from food_nutrition.model_b.data import PortionTargets, split_labels, targets_from_queries
+
+CACHE = Path("data/cache")
+TEXT_MODEL = "google/siglip2-base-patch16-224"  # Apache 2.0
+GENERIC = "food"
+
+
+def vocab() -> pd.DataFrame:
+    return pd.read_csv("data/ingredients_vocab.csv")
+
+
+def generic_idx() -> int:
+    return len(vocab())
+
+
+def hidden_idx() -> int:
+    return len(vocab()) + 1
+
+
+@torch.no_grad()
+def encode(texts: list[str]) -> np.ndarray:
+    """L2-normalized SigLIP 2 text embeddings, (len(texts), 768)."""
+    from transformers import AutoModel, AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(TEXT_MODEL)
+    model = AutoModel.from_pretrained(TEXT_MODEL).eval()
+    out = []
+    for s in range(0, len(texts), 128):
+        x = tok(texts[s:s + 128], padding="max_length", max_length=64, truncation=True, return_tensors="pt")
+        e = model.get_text_features(**x)
+        e = e.pooler_output if hasattr(e, "pooler_output") else e
+        out.append(torch.nn.functional.normalize(e, dim=-1))
+    return torch.cat(out).numpy().astype(np.float32)
+
+
+def text_embeddings() -> np.ndarray:
+    """(n + 1, 768): every vocabulary name, then GENERIC. Cached."""
+    path = CACHE / "text_siglip2_vocab.npy"
+    if not path.exists():
+        np.save(path, encode(vocab().name.tolist() + [GENERIC]))
+    return np.load(path)
+
+
+def build_text_targets(split: str, drop: frozenset[int] = frozenset()) -> PortionTargets:
+    """Queries = visible ingredients by vocabulary index (+ HIDDEN for the invisible part).
+    `drop`: ingredient indices removed from the targets (held out from training: the model is
+    never asked about them; the food stays in the photo, unlabelled)."""
+    v = vocab()
+    row = dict(zip(v.id, range(len(v))))
+    lab = split_labels(split)
+    q = lab.ingr_id.map(row)
+    assert q.notna().all(), "ingredient missing from the vocabulary"
+    q = q.astype(int).where(~lab.ingr_name.isin(UNKNOWN_FOOD), generic_idx()).where(lab.visible, hidden_idx())
+    lab = lab.assign(q=q)
+    lab = lab[~lab.q.isin(drop)]
+    return targets_from_queries(split, lab, hidden_idx())

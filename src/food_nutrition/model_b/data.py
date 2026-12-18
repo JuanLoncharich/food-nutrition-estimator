@@ -42,13 +42,24 @@ class PortionTargets:
         return int(self.q_idx.max())
 
 
-def build_targets(split: str, max_queries: int | None = None) -> PortionTargets:
-    classes = load_classes()
-    hidden = len(classes)  # HIDDEN query index, after the 96 Model A classes
-    ids = split_ids(split)
+def split_labels(split: str) -> pd.DataFrame:
+    """labels.parquet rows of the dishes of a split (one row per dish ingredient)."""
     lab = pd.read_parquet(PROC / "labels.parquet")
-    lab = lab[lab.dish_id.isin(ids)]
+    return lab[lab.dish_id.isin(split_ids(split))]
+
+
+def build_targets(split: str, max_queries: int | None = None) -> PortionTargets:
+    """Queries = Model A classes visible in the dish (rare ones as `other`) + HIDDEN."""
+    hidden = len(load_classes())  # HIDDEN query index, after the 96 Model A classes
+    lab = split_labels(split)
     lab = lab.assign(q=lab.class_idx.astype("float").fillna(hidden).astype(int))  # invisible -> HIDDEN
+    return targets_from_queries(split, lab, hidden, max_queries)
+
+
+def targets_from_queries(split: str, lab: pd.DataFrame, hidden: int, max_queries: int | None = None) -> PortionTargets:
+    """lab: label rows with a query index `q` (hidden = the HIDDEN query). Rows of the same query
+    in a dish are summed; HIDDEN is always the last slot, even with 0 g."""
+    ids = split_ids(split)
     per_q = lab.groupby(["dish_id", "q"])[["grams", *NUTRIENTS]].sum()
     dishes = pd.read_parquet(PROC / "dishes.parquet").set_index("dish_id").loc[ids]
 
@@ -57,10 +68,11 @@ def build_targets(split: str, max_queries: int | None = None) -> PortionTargets:
     q_idx = np.full((N, Q), -1, dtype=np.int64)
     grams = np.zeros((N, Q), dtype=np.float32)
     dens = np.zeros((N, Q, 4), dtype=np.float32)
+    in_index = set(per_q.index.get_level_values(0))
     for i, d in enumerate(ids):
-        rows = per_q.loc[d] if d in per_q.index.get_level_values(0) else per_q.iloc[:0]
+        rows = per_q.loc[d] if d in in_index else per_q.iloc[:0]
         qs = [q for q in rows.index if q != hidden][: Q - 1]
-        slots = qs + [hidden]  # HIDDEN always last, even with 0 g
+        slots = qs + [hidden]
         for j, q in enumerate(slots):
             q_idx[i, j] = q
             if q in rows.index:
@@ -73,10 +85,10 @@ def build_targets(split: str, max_queries: int | None = None) -> PortionTargets:
 
 
 def load_split(split: str, depth_source: str | None, train: bool, targets: PortionTargets | None = None,
-               depth_norm: tuple[float, float] | None = None) -> "PortionDataset":
+               depth_norm: tuple[float, float] | None = None, feats_suffix: str = "") -> "PortionDataset":
     """Dataset over cached Model A tokens (memmap) and a cached depth map (in RAM)."""
     t = targets or build_targets(split)
-    feats = np.load(CACHE / f"b_feats_{split}.npy", mmap_mode="r")
+    feats = np.load(CACHE / f"b_feats_{split}{feats_suffix}.npy", mmap_mode="r")
     depth = np.load(CACHE / f"depth_{depth_source}_{split}.npy") if depth_source else None
     norm = depth_norm or (depth_stats(depth_source) if depth_source else (0.0, 1.0))
     return PortionDataset(split, t, feats, depth, norm, train)
