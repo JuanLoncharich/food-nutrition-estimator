@@ -57,3 +57,15 @@ uv run pytest
 - Use the `depth_*` split files for RGB-D; `rgb_*` splits are for the side-angle videos.
 - Many dish ids are *incremental scans* of the same physical plate, so validation is
   split by plate, not by dish (see `reports/splits.md`).
+
+## Data sources and attribution
+
+- **Nutrition5k** (Thames et al., CVPR 2021), Google Research. CC BY 4.0.
+- **Smart24Food Atlas**: Contreras-Guillén IA, Leeson S, Gili RV, Carlino B, Irrazabal E, Oliveira da Silva
+  Pacheco S, Pacheco FJ. *SMART24Food Atlas*. Universidad Adventista del Plata, Argentina.
+  https://smart24food.uap.edu.ar/atlas/ · paper: PLoS One 21(9): e0359331 (2026),
+  https://doi.org/10.1371/journal.pone.0359331. Original material under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); photos of branded products are not relicensed
+  and are excluded here. We use the photos, portion weights and nutrient composition (raw files are not
+  redistributed in this repository; see `scripts/explore_smart24food.py`).
+

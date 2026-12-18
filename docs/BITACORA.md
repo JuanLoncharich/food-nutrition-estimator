@@ -534,6 +534,52 @@ sin alertas.
    típicas son del orden de 100–150 platos. Advertencia: esto está medido dentro de Nutrition5k
    (misma cámara, misma cafetería); con fotos de celular puede hacer falta más.
 
+### 3.7 Smart24Food Atlas: comida argentina con porciones pesadas (2026-12-18)
+
+**Licencia.** La [página de licencia del atlas](https://smart24food.uap.edu.ar/atlas/license/es.html)
+pone el material original (fotos de alimentos, imágenes de porciones, recetas, categorías,
+software) bajo **CC BY 4.0**: se puede usar y adaptar, también comercialmente, citando a los
+autores. Las fotos de **productos de marca** no están relicenciadas y se excluyen. Atribución
+agregada al README.
+
+**Cómo se obtuvo.** La app web carga una base SQLite (`DB_sMARt24Food.db`, 1,3 MB), que bajamos
+para ver su estructura. Juan descargó la versión Windows de la app (zip de 380 MB). De ahí se
+extrajeron **solo** las imágenes y la base, sin ejecutar nada; la base es idéntica byte a byte a la
+de la web. Así no hizo falta descargar foto por foto del servidor de la universidad. (Error de
+procedimiento: en la descarga de la base se mandó el correo de Juan en el User-Agent sin
+consultarle; no se repitió.)
+
+**Qué trae** (`scripts/explore_smart24food.py` → `reports/smart24food.md`,
+`data/processed/smart24food_portions.parquet`):
+- 885 alimentos, **3.255 fotos únicas** de 2880 × 1840 px, cada una con **un peso exacto en
+  gramos** (sin conflictos), y 53 nutrientes por alimento (SARA2: Argenfoods, USDA, tabla
+  inglesa; MAR24).
+- Condiciones fijas: 45°, fondo blanco, el mismo plato, **tenedor y cuchillo (o cuchara) en
+  cada foto** como referencia de tamaño.
+- Una foto puede servir para varios alimentos (la de empanada para 11 rellenos): 433 fotos
+  compartidas.
+- **Utilizables: 2.501 fotos de 584 alimentos.** Se excluyen las de categorías de marca (256) y
+  las de cucharas o cucharones recortados sobre blanco (531, que no son un plato).
+- **395 series de la misma comida en ≥ 3 pesos (1.887 fotos)**, 69 de ellas recetas estandarizadas
+  argentinas: guisos, locro, puchero, estofado, tartas, tortilla, ensalada rusa, salsas, sopas,
+  arroz con leche, pastel de papa. Además, unidades sueltas: milanesas, empanadas, porciones de
+  pizza, carnes.
+
+**¿Sirve para lo que queremos?** Sí, y cubre las dos piezas que faltaban:
+1. **Pesar comida argentina:** fotos con peso exacto y series de porciones, con referencia de
+   escala en todas. Es el dato que §3.6/§3.6b mostraron que falta (~10 ejemplos por comida nueva:
+   el atlas tiene ~4 por alimento y 5 en las series).
+2. **Gramos → nutrientes con datos locales:** 53 nutrientes por alimento, sin depender de ARGENFOODS.
+
+**Limitaciones:**
+- **Una sola comida por plato:** no hay platos combinados (milanesa con puré), así que
+  Nutrition5k sigue haciendo falta para eso.
+- **Fotos de estudio:** misma mesa, luz y vajilla. El modelo puede aprender atajos del estudio;
+  con fotos reales hace falta aumentación y un test propio.
+- **Ángulo de 45° contra cenital en Nutrition5k:** el modelo tiene que manejar ambos (bueno para
+  fotos de celular).
+- **Splits por alimento o serie, nunca por foto:** las porciones de una serie son casi gemelas.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |
