@@ -514,6 +514,13 @@ Pendiente para la comparación final con el estado del arte:
   media de train), para que la comparación con los papers sea justa (ver `ESTADO_DEL_ARTE.md`).
 - Verificar en las tablas originales los números 2025–2026 antes de citarlos.
 
+**Próximo paso propuesto (2026-12-18): v2 para comida argentina.** Análisis de licencias
+(materia vs producto), datasets que sirven y arquitectura en
+[`PLAN_V2_COMIDA_ARGENTINA.md`](PLAN_V2_COMIDA_ARGENTINA.md). Resumen: VLM con vocabulario abierto
+para reconocer, Modelo B con queries de texto + máscara para los gramos, entrenado solo con datos
+de licencia comercial (Nutrition5k, Intake24, ASA24) en la versión producto. Se reutiliza casi
+todo el v1.
+
 *Esta sección se actualiza con los resultados al terminar.*
 
 ## 7. Historial de commits
