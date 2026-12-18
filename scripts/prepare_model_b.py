@@ -9,9 +9,14 @@
 
     uv run scripts/prepare_model_b.py     # after scripts/select_model_a.py
 -> data/cache/b_feats_<split>.npy (V, N, T, C) float16, data/cache/a_probs_<split>.npy,
-   data/model_a_thresholds.json, data/cache/b_feats_meta.json
+   data/model_a_thresholds<tag>.json, data/cache/b_feats_meta<tag>.json
+
+Other splits / another Model A (e.g. the leakage experiment):
+    uv run scripts/prepare_model_b.py --selected runs/leakage/model_a_selected.json \
+        --splits train_rnd val_rnd --val-split val_rnd --tag _rnd
 """
 
+import argparse
 import json
 from pathlib import Path
 
@@ -47,9 +52,15 @@ def tokens_and_probs(model: IngredientClassifier, x: torch.Tensor) -> tuple[torc
 
 
 def main() -> None:
-    sel = json.loads(Path("data/model_a_selected.json").read_text())
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--selected", type=Path, default=Path("data/model_a_selected.json"))
+    ap.add_argument("--splits", nargs="+", default=SPLITS, help="the first one is the training split")
+    ap.add_argument("--val-split", default="val", help="split the thresholds are tuned on")
+    ap.add_argument("--tag", default="", help="suffix of the meta and thresholds files")
+    args = ap.parse_args()
+    sel = json.loads(args.selected.read_text())
     ckpt = torch.load(sel["checkpoint"], map_location="cpu")
-    _, Ytr = load_targets("train")
+    _, Ytr = load_targets(args.splits[0])
     model = IngredientClassifier(sel["backbone"], Ytr.shape[1], pretrained=False)
     model.load_state_dict(ckpt["model"])
     model = model.cuda().eval().to(memory_format=torch.channels_last)
@@ -58,9 +69,9 @@ def main() -> None:
     std_t = torch.tensor(std, device="cuda").view(1, 3, 1, 1)
 
     meta = {}
-    for split in SPLITS:
+    for split in args.splits:
         imgs = cached_images(split)
-        variants = list(FLIPS) if split == "train" else [0]
+        variants = list(FLIPS) if split.startswith("train") else [0]
         feats, probs = None, []
         for v in variants:
             for s in range(0, len(imgs), 64):
@@ -80,14 +91,14 @@ def main() -> None:
         np.save(CACHE / f"a_probs_{split}.npy", np.concatenate(probs))
         meta[split] = list(feats.shape)
         print(f"{split:<10} tokens {feats.shape}", flush=True)
-    T = meta["train"][2]
+    T = meta[args.splits[0]][2]
     grid = (12, 16) if backbones.is_vit(model.backbone) else (10, 14)
     assert grid[0] * grid[1] == T, f"token grid {grid} != {T} tokens"
-    (CACHE / "b_feats_meta.json").write_text(json.dumps({"model_a": sel, "shapes": meta, "grid_hw": grid}, indent=1))
+    (CACHE / f"b_feats_meta{args.tag}.json").write_text(json.dumps({"model_a": sel, "shapes": meta, "grid_hw": grid}, indent=1))
 
-    _, Yva = load_targets("val")
-    thr = M.per_class_thresholds(Yva, np.load(CACHE / "a_probs_val.npy"))
-    Path("data/model_a_thresholds.json").write_text(json.dumps({"thresholds": thr.round(3).tolist()}))
+    _, Yva = load_targets(args.val_split)
+    thr = M.per_class_thresholds(Yva, np.load(CACHE / f"a_probs_{args.val_split}.npy"))
+    Path(f"data/model_a_thresholds{args.tag}.json").write_text(json.dumps({"thresholds": thr.round(3).tolist()}))
     print(f"thresholds: median {np.median(thr):.2f}, range {thr.min():.2f}-{thr.max():.2f}")
 
 

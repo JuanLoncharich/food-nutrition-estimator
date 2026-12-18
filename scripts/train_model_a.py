@@ -43,6 +43,8 @@ def parse_args():
     ap.add_argument("--bottom-lr-scale", type=float, default=0.03)
     ap.add_argument("--drop-path", type=float, default=0.1)
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--train-split", default="train")
+    ap.add_argument("--val-split", default="val")
     ap.add_argument("--out", type=Path, default=Path("runs/model_a"))
     ap.add_argument("--no-ckpt", action="store_true", help="don't save best.pt (saves disk in sweeps)")
     return ap.parse_args()
@@ -72,18 +74,18 @@ def main() -> None:
     run = args.out / f"{args.backbone}_lr{args.lr:g}_s{args.seed}_{args.loss}"
     run.mkdir(parents=True, exist_ok=True)
 
-    _, Ytr = load_targets("train")
-    _, Yva = load_targets("val")
+    _, Ytr = load_targets(args.train_split)
+    _, Yva = load_targets(args.val_split)
     model = IngredientClassifier(args.backbone, Ytr.shape[1], drop_path=args.drop_path).cuda()
     model = model.to(memory_format=torch.channels_last)
     model.init_head_bias(torch.from_numpy(Ytr.mean(0)).cuda())
     mean, std = backbones.norm_stats(model.backbone)
 
     g = torch.Generator().manual_seed(args.seed)
-    train_loader = DataLoader(CachedDishImages("train", train_transform(mean, std), Ytr), batch_size=args.batch_size,
+    train_loader = DataLoader(CachedDishImages(args.train_split, train_transform(mean, std), Ytr), batch_size=args.batch_size,
                               shuffle=True, drop_last=True, num_workers=args.workers, pin_memory=True,
                               persistent_workers=True, generator=g)
-    val_loader = DataLoader(CachedDishImages("val", cached_eval_transform(mean, std), Yva), batch_size=64,
+    val_loader = DataLoader(CachedDishImages(args.val_split, cached_eval_transform(mean, std), Yva), batch_size=64,
                             num_workers=args.workers, pin_memory=True, persistent_workers=True)
 
     groups = param_groups(model, args.weight_decay, args.bottom_lr_scale)

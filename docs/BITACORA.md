@@ -349,6 +349,28 @@ gramos.
 
 Resultados → `reports/model_b/e2e.md` y `e2e_runs.csv` (se completan al terminar).
 
+### 3.5 Experimento de fuga: ¿por qué DPF-Nutrition da 10,6%? (2026-12-18, en curso)
+
+**Pregunta.** DPF-Nutrition (10,6% de error en masa) y RGB-D Nutrition (10,8%) usan su propio
+split 5:1 de Nutrition5k, sin decir que agrupen los escaneos incrementales. Nosotros separamos por
+plato físico y damos ~20%. Google (Thames 2021), que también separa sin mezclar platos, da
+18,9% con el sensor de profundidad. ¿Cuánto de la diferencia es fuga de datos?
+
+**Diseño** (`scripts/leakage_experiment.py`):
+- Mismo conjunto de platos (nuestro train + val; **test sin tocar**), re-separado **por plato y
+  al azar**, 15% afuera, semilla 42: `train_rnd` (2.327) y `val_rnd` (411).
+  **El 69% de `val_rnd` tiene un escaneo del mismo plato físico en `train_rnd`** ("hermano"),
+  en línea con el 72% que estimamos en la Fase 1.
+- Misma receta, entrenada desde cero: Modelo A (ConvNeXt-T DINOv3, BCE, lr 1e-4, semilla 0, como
+  la corrida agrupada de semilla 0) y Modelo B sobre features congeladas con la mejor config de
+  Optuna, profundidad da2_metric y sensor, 3 semillas.
+- **Control dentro de la misma corrida:** el error se reporta en todo `val_rnd`, en los platos
+  con hermano y en los sin hermano. Si la fuga infla el resultado, los "con hermano" tienen que
+  dar mucho mejor.
+- Las imágenes y la profundidad se copian de los caches de train/val (verificado fila por fila).
+
+Resultados → `reports/leakage.md` y `leakage_runs.csv`.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |
@@ -393,6 +415,7 @@ Resultados → `reports/model_b/e2e.md` y `e2e_runs.csv` (se completan al termin
 | D21 | No agregar por ahora un baseline de regresión directa sobre nuestro split | agregarlo para comparar con justicia | Juan | Pospuesto; queda como idea si se escribe un paper |
 | D22 | Modelo B de punta a punta con arranque en caliente (LP-FT) | entrenar desde cero con el backbone descongelado | Claude | Más estable y más barato; la época 0 sirve de control exacto |
 | D23 | Barrer lr {3e-5, 1e-4} × BCE auxiliar {0, 1} con 1 semilla y luego 3 semillas para la ganadora | Optuna de nuevo | Claude | Cada corrida tarda ~10 min; las dos perillas que más pueden romper el backbone |
+| D24 | Medir la fuga reentrenando con un split aleatorio por plato del mismo conjunto de platos | creerle a la comparación directa con DPF | Juan (propuesto por Claude) | Explica la brecha con DPF; usa solo train+val, test sigue intacto |
 
 ### Ideas para un posible paper (anotadas el 2026-12-17, sin decidir)
 Con el estado actual no se le gana al estado del arte (DPF-Nutrition: 14,7% kcal / 10,6% masa).
@@ -415,6 +438,7 @@ de 2025–26 y redactar. Destino posible: un workshop (MetaFood @CVPR, MADiMa @A
 
 Posibles mejoras, por orden de impacto esperado (sin decidir):
 1. Entrenar el Modelo B descongelando el backbone (end-to-end), como DPF. **En curso (§3.4).**
+5. Medir cuánto infla un split ingenuo los números del estado del arte. **En curso (§3.5).**
 2. Un encoder de profundidad más fuerte o a mayor resolución, o DA-V2 Base (licencia NC).
 3. Reducir los errores del Modelo A: umbrales, más resolución, más datos (MM-Food-100K).
 4. Promediar semillas y aplicar flips en inferencia (TTA).
