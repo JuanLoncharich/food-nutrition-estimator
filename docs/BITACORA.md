@@ -377,7 +377,7 @@ Barrido (da2_metric, semilla 0): las 4 combinaciones de lr {3e-5, 1e-4} × aux {
 4. **El mayor costo sigue siendo el reconocimiento:** ~5,5 puntos entre B solo y el sistema
    completo, igual que con las features congeladas.
 
-### 3.5 Experimento de fuga: ¿por qué DPF-Nutrition da 10,6%? (2026-12-18, en curso)
+### 3.5 Experimento de fuga: ¿por qué DPF-Nutrition da 10,6%? (2026-12-18)
 
 **Pregunta.** DPF-Nutrition (10,6% de error en masa) y RGB-D Nutrition (10,8%) usan su propio
 split 5:1 de Nutrition5k, sin decir que agrupen los escaneos incrementales. Nosotros separamos por
@@ -397,7 +397,44 @@ plato físico y damos ~20%. Google (Thames 2021), que también separa sin mezcla
   dar mucho mejor.
 - Las imágenes y la profundidad se copian de los caches de train/val (verificado fila por fila).
 
-Resultados → `reports/leakage.md` y `leakage_runs.csv`.
+**Resultados** (`reports/leakage.md`, `leakage_runs.csv`), error de masa / kcal, media de 3 semillas:
+
+| Profundidad | Qué | Split por plato (nuestro) | **Split aleatorio** | con hermano | sin hermano |
+|---|---|---|---|---|---|
+| DA-V2 metric | B solo | 15,7% / 16,9% | **11,8% / 13,6%** | 10,9% / 13,2% | 14,6% / 14,8% |
+| DA-V2 metric | sistema completo | 20,6% / 22,3% | **13,2% / 17,2%** | 12,8% / 17,2% | 14,7% / 17,2% |
+| Sensor | B solo | 13,2% / 14,3% | **10,3% / 11,9%** | 9,3% / 11,6% | 13,6% / 12,7% |
+| Sensor | sistema completo | 17,8% / 19,6% | **12,0% / 15,8%** | 11,5% / 15,8% | 13,6% / 15,8% |
+
+Modelo A (mAP en val): split por plato 0,794 → split aleatorio **0,930** (con hermano 0,967, sin
+hermano 0,897).
+
+(Que el kcal del sistema completo dé 17,2% en los tres subconjuntos es casualidad del promedio:
+por semilla varía entre 16,5% y 18,6%.)
+
+**Lectura:**
+1. **Con el mismo código, solo cambiando cómo se separan los datos, el sistema completo pasa de
+   20,6% a 13,2% de error en masa.** La brecha con DPF-Nutrition (10,6% / 14,7%) baja de
+   ~10 / 7,6 puntos a **~2,6 / 2,5 puntos**. La mayor parte de la "humillación" era el protocolo
+   de evaluación, no el método. Con el sensor, el B solo (10,3% / 11,9%) ya queda a la par o por
+   debajo de los números de los papers.
+2. **El reconocimiento se infla todavía más:** mAP 0,79 → 0,93. Con un plato casi gemelo en
+   train, reconocer ingredientes es trivial.
+3. **Dentro del split aleatorio, los platos con hermano dan mejor en masa** (12,8% vs 14,7% en
+   el sistema completo con DA-V2; 10,9% vs 14,6% el B solo). Es la fuga medida directamente.
+4. **Los "sin hermano" también dan mucho mejor que nuestro val** (14,7% vs 20,6%). Hay tres
+   explicaciones posibles, no separadas todavía: (a) la heurística que agrupa escaneos en platos
+   se pierde algunos (fuga residual); (b) los platos sin hermano son de un solo escaneo, un
+   subconjunto distinto; (c) el Modelo A entrenado con el split aleatorio es mejor en general
+   (mAP 0,897 en esos platos). Queda como pendiente.
+5. **Advertencia:** que DPF usó un split aleatorio es una inferencia (el paper dice "5:1" y no
+   menciona agrupar escaneos). Lo que sí está medido es que un split así baja nuestro error
+   ~7 puntos.
+
+**Consecuencia para el informe:** comparar nuestros 20,6% con los 10,6% de DPF no es justo. La
+comparación honesta es por protocolo: con el split aleatorio estamos a ~2,5 puntos de DPF, y con
+nuestro split, el número publicado más comparable es el de Google con separación por plato
+(18,9% con el sensor; nosotros 17,4%).
 
 ## 4. Correcciones metodológicas (y por qué importan)
 
@@ -466,7 +503,7 @@ de 2025–26 y redactar. Destino posible: un workshop (MetaFood @CVPR, MADiMa @A
 
 Posibles mejoras, por orden de impacto esperado (sin decidir):
 1. Entrenar el Modelo B descongelando el backbone (end-to-end), como DPF. **Hecho (§3.4): ayuda ~1 punto.**
-5. Medir cuánto infla un split ingenuo los números del estado del arte. **En curso (§3.5).**
+5. Medir cuánto infla un split ingenuo los números del estado del arte. **Hecho (§3.5): el split aleatorio baja el error ~7 puntos.**
 2. Un encoder de profundidad más fuerte o a mayor resolución, o DA-V2 Base (licencia NC).
 3. Reducir los errores del Modelo A: umbrales, más resolución, más datos (MM-Food-100K).
 4. Promediar semillas y aplicar flips en inferencia (TTA).
