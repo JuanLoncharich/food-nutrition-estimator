@@ -859,6 +859,29 @@ números. Fallas que quedan: "puré de papa" (la base no tiene puré casero, sol
 Nutrition5k. En las 6 fotos reales: 22 de 24 comidas con nutrientes correctos (antes 17); la torta
 de chocolate la acertaba el método viejo ("chocolate cake") y el nuevo no (queda como alternativa).
 
+### 3.15 Desayuno con cantidades conocidas: 3 huevos fritos y 2 tostadas (2026-12-21)
+
+Dos fotos del mismo plato (desde arriba y a 45°, verticales 3:4), sin balanza pero con unidades
+conocidas. Referencia por unidades: huevos ~150 g (la base da 60 g por huevo frito mediano con
+aceite; 46–62 g por huevo), tostadas de pan de molde integral ~50 g (25 g la rodaja) → ~200 g y ~410 kcal.
+
+| Foto (recorte al centro) | Huevos | Tostadas | kcal |
+|---|---|---|---|
+| Desde arriba | 99 g (−34%) | 47 g (−6%) | 370 |
+| A 45° | **262 g (+75%)** | 54 g | 709 |
+
+- **Mismo plato, dos fotos: 99 g vs 262 g de huevo.** El plato es chico (de postre) y a 45° el
+  recorte lo hace llenar el cuadro: sin referencia de tamaño, el modelo no sabe la escala.
+- **"Tostadas integrales" de la base son las de paquete** (3,4 g la unidad, 3,9 kcal/g); unas
+  tostadas de pan de molde rondan 2,5 kcal/g, así que las kcal de pan salen ~50% altas.
+- La "torta de chocolate" de §3.13 era un **brownie proteico** (receta propia): ni el método viejo
+  ("chocolate cake") ni el nuevo ("torta frita") podían acertar sus nutrientes, y la estimación
+  visual de Claude también lo identificó mal.
+
+Conclusión de producto: el usuario tiene que poder **corregir** (elegir otra opción de la tabla o
+cargar los nutrientes de su receta/etiqueta) y, en comidas contables (huevos, tostadas, empanadas),
+**dar la cantidad**: con el peso por unidad de la base, 3 huevos × 60 g es mejor que lo que ve el modelo.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |
