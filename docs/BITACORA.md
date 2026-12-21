@@ -827,6 +827,9 @@ Otras cosas que se vieron:
 Comparación en `data/own/modelo_vs_claude.csv` y `modelo_viejo_vs_claude.csv` (no se suben).
 Lección: la validación sola no alcanza; hacen falta fotos reales (y pesadas) antes de elegir modelo.
 
+**Decisión (Juan):** la herramienta de fotos (`infer.py`) vuelve a `runs/combined/final_s0`. Se pierde
+el 0 g para comidas ausentes (§3.10), que importa menos porque el usuario nombra lo que hay.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

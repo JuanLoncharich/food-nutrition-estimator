@@ -30,8 +30,9 @@ from food_nutrition.model_b.text_queries import TEXT_MODEL, build_text_targets, 
 from food_nutrition.model_b.train import Config, make_model
 from food_nutrition.model_b.data import hidden_density
 
-# absent-food training (bitácora §3.10); falls back to the first combined model
-RUN = Path("runs/combined_v2/final_neg_s0") if Path("runs/combined_v2/final_neg_s0/best.pt").exists() else Path("runs/combined/final_s0")
+# Without absent-food training: the §3.10 model (runs/combined_v2/final_neg_s0) said 0 g to half the
+# foods present in real phone photos (bitácora §3.13)
+RUN = Path("runs/combined/final_s0")
 NUTR = ["kcal", "fat_g", "carb_g", "protein_g"]
 
 
