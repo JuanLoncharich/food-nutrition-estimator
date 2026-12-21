@@ -9,6 +9,8 @@ Both variants below use the same text table (canonical names + variants) and arc
   final  v2 on everything (all atlas photos), epoch picked on Nutrition5k val  (seed 0)
   neg    absent foods only (0-2 per sample, at random), no name variants        (seeds 0, 1)
   final_neg  neg on everything                                                (seed 0)
+  neglog / negmix  neg with the per-ingredient loss in log grams (all / half of it),
+         against the pull towards the mean (small portions over-, large ones under-predicted)  (seeds 0, 1)
 
 Evaluation (val, held-out atlas foods never trained on):
   full names    canonical name (as before)
@@ -39,6 +41,8 @@ from train_combined import atlas_metrics, config, width  # noqa: E402
 
 RUNS, REPORT = Path("runs/combined_v2"), Path("reports/model_b")
 FEATS, N_NEG = "_pt", 2
+W_LOG = {"neglog": 1.0, "negmix": 0.5, "final_neglog": 1.0, "final_negmix": 0.5}
+SIZES = [0, 30, 100, 250, np.inf]
 
 
 def parts(Q: int):
@@ -81,11 +85,11 @@ def run(name: str, seed: int, final: bool = False) -> None:
     H = len(T)
     n5k_tr, n5k_va, at_tr, at_va = parts(Q)
     train_parts = [n5k_tr, at_tr, at_va] if final else [n5k_tr, at_tr]
-    use_var, use_neg = name in ("v2", "final"), name in ("v2", "final", "neg", "final_neg")
+    use_var, use_neg = name in ("v2", "final"), name not in ("base",)
     tr = C.AugmentedQueries(C.ConcatPortionDataset(train_parts), H, variants if use_var else None,
-                            N_NEG if use_neg else 0, T, random_count=name in ("neg", "final_neg"))
+                            N_NEG if use_neg else 0, T, random_count=not use_var)
     sel = C.AugmentedQueries(C.ConcatPortionDataset([n5k_va] if final else [n5k_va, at_va]), H)
-    cfg = config(seed)
+    cfg = dataclasses.replace(config(seed), w_log=W_LOG.get(name, 0.0))
     Tt = torch.from_numpy(T)
     b, state, hist = fit(cfg, tr, sel, (10, 14), query_text=Tt)
     model = make_model(cfg, 0, 768, (10, 14), Tt).cuda()
@@ -107,6 +111,21 @@ def run(name: str, seed: int, final: bool = False) -> None:
     pd.DataFrame(hist).to_csv(out / "log.csv", index=False)
     (out / "result.json").write_text(json.dumps({"run": name, "seed": seed, "best_epoch": b["epoch"], "train_size": len(tr)}))
     print(f"{name}_s{seed}: best epoch {b['epoch']}, {len(tr)} samples", flush=True)
+
+
+def by_size(pred: np.ndarray, true: np.ndarray) -> dict:
+    """Per portion-size bucket: median bias (pred/true - 1) and %MAE, grouped by true size; and
+    calibration (sum pred / sum true - 1) grouped by *predicted* size. Grouped by true size any noisy
+    estimator looks pulled towards the mean; grouped by its own answer, a calibrated one is near 0."""
+    out = {}
+    for lo, hi in zip(SIZES[:-1], SIZES[1:]):
+        m = (true > lo) & (true <= hi)
+        mp = (pred > lo) & (pred <= hi)
+        tag = f">{lo:g} g" if hi == np.inf else f"{lo:g}-{hi:g} g"
+        out[f"bias {tag}"] = float(np.median(pred[m] / true[m] - 1))
+        out[f"%MAE {tag}"] = float(np.abs(pred[m] - true[m]).sum() / true[m].sum())
+        out[f"calib. pred {tag}"] = float(pred[mp].sum() / true[mp].sum() - 1) if mp.any() else np.nan
+    return out
 
 
 def stage_report() -> None:
@@ -134,6 +153,9 @@ def stage_report() -> None:
                     if k in ("grams_pmae", "within_25pct", "series_spearman")}
             row |= {f"atlas short {k}": v for k, v in atlas_metrics(p["atlas_short"], t_at).items()
                     if k in ("grams_pmae", "within_25pct")}
+            row |= {f"atlas {k}": v for k, v in by_size(p["atlas_full"][:, 0], t_at.grams[:, 0]).items()}
+            ing = (t_va.q_idx >= 0) & (t_va.q_idx != C.hidden_idx()) & (t_va.grams > 0)
+            row |= {f"n5k ingr. {k}": v for k, v in by_size(p["n5k_full"][ing], t_va.grams[ing]).items()}
         rows.append(row)
     df = pd.DataFrame(rows)
     df.to_csv(REPORT / "combined_v2_runs.csv", index=False)
@@ -145,7 +167,10 @@ def stage_report() -> None:
         "Atlas = held-out foods never trained on (except `final`). Mean of seeds 0 and 1.", "",
         "- `atlas full` / `atlas short`: grams %MAE with the full atlas name vs its shortest variant.",
         "- `absent: mean g`: grams predicted for 2 foods that are not in the photo (should be ~0).",
-        "- `present moved by absent`: how much the answers for present foods change when absent queries are added.", "",
+        "- `present moved by absent`: how much the answers for present foods change when absent queries are added.",
+        "- `neglog` / `negmix`: `neg` with all / half of the per-ingredient loss in log grams (offset 10 g).",
+        "- `bias <size>`: median of pred/true - 1 for portions of that true size (atlas photos, Nutrition5k ingredients).",
+        "- `calib. pred <size>`: sum pred / sum true - 1 for portions the model *predicted* in that size (0 = calibrated).", "",
         agg.round(3).to_markdown(), "",
     ]
     (REPORT / "combined_v2.md").write_text("\n".join(lines) + "\n")
@@ -164,6 +189,9 @@ def main() -> None:
         for seed in (0, 1):
             run("neg", seed)
         run("final_neg", 0, final=True)
+        for seed in (0, 1):
+            run("neglog", seed)
+            run("negmix", seed)
     if stage in ("report", "all"):
         stage_report()
 

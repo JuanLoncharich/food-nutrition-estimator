@@ -673,7 +673,8 @@ pesa las 2 primeras como estimación provisoria.
    nutrientes por similitud de texto elige mal con nombres cortos.
 2. **Inventa gramos para comidas ausentes:** nunca se entrenó con preguntas por algo que no está.
 3. **Tira hacia el medio** (evaluación honesta de §3.8, comidas nunca vistas): porciones < 30 g
-   sobreestimadas +35%, > 250 g subestimadas −19%. Por utensilio: plato playo 15% de error,
+   sobreestimadas +35%, > 250 g subestimadas −19%. *(Corregido en §3.11: agrupado por lo que
+   predice, el modelo está calibrado; es ruido, no sesgo.)* Por utensilio: plato playo 15% de error,
    unidad mediana 19%, plato hondo 25%, bowl 30%, **taza 51%** (líquidos: no se ve la altura).
 4. **Sugerencias zero-shot flojas:** acierta el melón en Nutrition5k; al arroz con leche lo confunde
    con cottage cheese, arroz o yogur. El reconocimiento real es el paso 2.
@@ -737,6 +738,48 @@ milanesa (324 g reales; 123–162 g según el nombre): es la debilidad (3), tira
 primeros ~2 min de la v2 corrieron sin vigilancia (sin consecuencias). Ahora está en
 `scripts/health_watch.sh`. El turbo del CPU volvió a prenderse con el reinicio: máximo 91 °C, sin
 alertas.
+
+### 3.11 ¿Tira hacia el medio? Pérdida en escala log, y una lectura corregida (2026-12-21)
+
+Juan eligió atacar la debilidad (3) de §3.9. Hipótesis: la pérdida es L1 en gramos absolutos, así
+que 20 g de error pesan igual en una porción de 15 g que en una de 300 g. Prueba: reemplazar todo
+(`neglog`) o la mitad (`negmix`) del término por ingrediente por |log(pred + 10) − log(real + 10)|,
+un error relativo (el +10 g evita que los ingredientes de 1–2 g, como el aceite, dominen).
+`Config.w_log` / `log_offset` en `model_b/train.py`; corridas en `scripts/train_combined_v2.py`.
+Mismo split y semillas (0, 1) que `neg`, elección de época igual.
+
+| | neg (L1) | neglog | negmix |
+|---|---|---|---|
+| Nutrition5k val, masa / kcal | 14,5% / 15,5% | 14,4% / 16,1% | 14,4% / 16,1% |
+| Atlas nunca visto, gramos / ±25% | 20,7% / 62% | 20,9% / 61% | 21,8% / 59% |
+| Atlas, sesgo (mediana pred/real − 1), porciones < 30 g | +6% | +14% | +12% |
+| Atlas, sesgo, porciones > 250 g (22 fotos) | −16% | −14% | −19% |
+
+**La pérdida log no ayuda:** mismo error total, el sesgo en porciones grandes casi no cambia y en las
+chicas empeora. Se descarta (queda `w_log = 0` por defecto).
+
+**Lectura corregida: el sesgo era mayormente un efecto estadístico, no un defecto.** Agrupar por
+el peso *real* hace que cualquier estimador con ruido parezca tirar hacia el medio: entre las
+porciones que de verdad pesan > 250 g, quedan más las que el modelo subestimó. La prueba justa es
+agrupar por lo que el modelo *dijo* (calibración, `calib. pred` en `reports/model_b/combined_v2.md`):
+
+| `neg`, suma pred / suma real − 1 | dijo < 30 g | 30–100 g | 100–250 g | > 250 g |
+|---|---|---|---|---|
+| Atlas nunca visto, agrupado por peso real | +14% | +1% | −7% | −18% |
+| Atlas nunca visto, agrupado por peso **predicho** | −15% | −5% | −2% | **−7%** |
+| Nutrition5k ingredientes, agrupado por peso predicho | −28% | −2% | +5% | +7% |
+
+Cuando el modelo dice "grande", acierta en promedio (−7% / +7%): está **calibrado**. Lo que queda es
+ruido (~20% de error), no un sesgo que se pueda corregir estirando las respuestas; estirarlas
+empeoraría las que ya están bien. (El −28% en < 30 g de Nutrition5k son sobre todo ingredientes
+presentes a los que el modelo les da ~0 g.) Además, el "+35% en < 30 g" de §3.9 era del modelo
+`base`: con las preguntas por ausentes (`neg`, §3.10) ya bajó a +6%.
+
+**Qué implica:** la milanesa de 324 g (123–162 g) es un error grande de una foto real fuera de
+distribución, no un sesgo sistemático. Para bajar el ruido hace falta **más información**, no otra
+pérdida: una referencia de escala en la foto (tamaño del plato, cubiertos), profundidad mejor, más
+fotos de porciones grandes, entrenar de punta a punta (§3.4), y el set propio de fotos pesadas para
+medir en condiciones reales.
 
 ## 4. Correcciones metodológicas (y por qué importan)
 

@@ -29,6 +29,8 @@ class Config:
     weight_decay: float = 0.05
     w_kcal: float = 0.5   # per-ingredient loss: (1-w) * gram error + w * kcal error
     w_dish: float = 0.5   # weight of the dish-total term
+    w_log: float = 0.0    # share of the per-ingredient term measured in log grams (relative error)
+    log_offset: float = 10.0  # grams added before the log, so 1-2 g ingredients don't dominate
     epochs: int = 60
     batch_size: int = 32
     seed: int = 0
@@ -38,12 +40,18 @@ def portion_loss(pred, grams, dens, mask, cfg: Config, scale: dict) -> torch.Ten
     """Errors in grams and in kcal (= gram error x kcal/g), per ingredient and per dish total.
 
     Each term is divided by a typical size from train (mean ingredient grams/kcal, mean dish
-    grams/kcal), so the weights w_kcal / w_dish compare like with like.
+    grams/kcal), so the weights w_kcal / w_dish compare like with like. With w_log > 0 that share
+    of the per-ingredient term is |log(pred + c) - log(grams + c)|: a relative error, the same for
+    20 g off 100 g as for 60 g off 300 g.
     """
     diff = (pred - grams) * mask
     kdiff = diff * dens[..., 0]
     n = mask.sum().clamp(min=1)
     per_ing = ((1 - cfg.w_kcal) * diff.abs().sum() / scale["g"] + cfg.w_kcal * kdiff.abs().sum() / scale["k"]) / n
+    if cfg.w_log:
+        c = cfg.log_offset
+        rel = ((torch.log(pred.clamp(min=0) + c) - torch.log(grams + c)).abs() * mask).sum() / n
+        per_ing = (1 - cfg.w_log) * per_ing + cfg.w_log * rel
     dish = ((1 - cfg.w_kcal) * diff.sum(1).abs() / scale["dg"] + cfg.w_kcal * kdiff.sum(1).abs() / scale["dk"]).mean()
     return per_ing + cfg.w_dish * dish
 
