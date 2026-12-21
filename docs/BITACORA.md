@@ -796,6 +796,37 @@ desayuno fotografiado desde arriba, el plato quedaba medio afuera. Ahora tambié
 rotación EXIF del celular (`infer.open_photo`). Pendiente decidir qué hacer con las verticales
 (pedir fotos horizontales, rotarlas 90° —inocuo en fotos cenitales— o rellenar los costados).
 
+### 3.13 Primeras fotos reales: el modelo con ausentes dice 0 g a comidas que están (2026-12-21)
+
+6 fotos de comidas de Juan (celular, verticales, sin pesar: milanesas con fideos, asado con
+guarniciones, desayuno con café, torta entera, pescado con ensaladas, pollo con fideos). Sin
+balanza, la referencia es una **estimación visual de Claude** (error típico 20–40%): sirve para ver
+fallas groseras, no para medir precisión. 24 comidas presentes, nombradas a mano.
+
+| Modelo (foto recortada al centro, como hoy) | Comidas presentes a las que da < 5 g | Mediana de \|modelo/estimación − 1\| | Dentro de ±50% |
+|---|---|---|---|
+| `final_neg_s0` (con ausentes, §3.10) | **12 / 24** | 96% | 25% |
+| `combined/final_s0` (anterior, sin ausentes) | **0 / 24** | 40% | 58% |
+
+**El entrenamiento con comidas ausentes, que en validación salía gratis, en fotos reales hace que
+el modelo diga "no está" a la mitad de lo que sí está** (fideos, choclo, tostadas, merluza, café),
+y lo vuelve inestable (el pollo: 0 g recortada, 196 g rotada). En validación las fotos se parecen a
+las de entrenamiento (estudio del atlas, bandejas de Nutrition5k); en una foto real, distinta, el
+modelo duda y la respuesta "0 g" que aprendió le gana. En uso real el usuario nombra lo que hay en
+el plato, así que un 0 falso es peor que inventar gramos para algo ausente.
+
+Otras cosas que se vieron:
+- **Ajuste de fotos verticales:** con el modelo anterior, recortar al centro y rotar 90° dan lo
+  mismo (40%); rellenar los costados empeora (53%). Se mantiene el recorte, y se piden fotos horizontales.
+- **Torta entera** (~850 g estimados): los dos modelos dan 210–270 g. Fuera de distribución (en los
+  datos solo hay porciones).
+- **Búsqueda de nutrientes** por nombre falla en casos comunes: "café con leche" → arroz con leche,
+  "huevo picado" → pizza con huevo duro, "tomate" → salsa de tomate para pizza. Falta una tabla de
+  alimentos básicos o mostrar opciones al usuario.
+
+Comparación en `data/own/modelo_vs_claude.csv` y `modelo_viejo_vs_claude.csv` (no se suben).
+Lección: la validación sola no alcanza; hacen falta fotos reales (y pesadas) antes de elegir modelo.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |
