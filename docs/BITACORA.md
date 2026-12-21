@@ -856,7 +856,8 @@ ampliaron tras la primera corrida porque rechazaban respuestas correctas (marcad
 La búsqueda de pesos dio una meseta (varias combinaciones con 87%): el método no depende de afinar
 números. Fallas que quedan: "puré de papa" (la base no tiene puré casero, solo instantáneo),
 "torta de chocolate" → torta frita, "huevo picado" → huevo frito, "empanada de carne" → empanadas de
-Nutrition5k. En las 6 fotos reales: 22 de 24 comidas con nutrientes correctos (antes ~12).
+Nutrition5k. En las 6 fotos reales: 22 de 24 comidas con nutrientes correctos (antes 17); la torta
+de chocolate la acertaba el método viejo ("chocolate cake") y el nuevo no (queda como alternativa).
 
 ## 4. Correcciones metodológicas (y por qué importan)
 
