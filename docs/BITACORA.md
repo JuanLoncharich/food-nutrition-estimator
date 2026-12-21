@@ -830,6 +830,34 @@ Lección: la validación sola no alcanza; hacen falta fotos reales (y pesadas) a
 **Decisión (Juan):** la herramienta de fotos (`infer.py`) vuelve a `runs/combined/final_s0`. Se pierde
 el 0 g para comidas ausentes (§3.10), que importa menos porque el usuario nombra lo que hay.
 
+### 3.14 Búsqueda de nutrientes por nombre (2026-12-21)
+
+El nombre que escribe el usuario se usa para elegir los nutrientes por gramo. Antes se buscaba
+solo entre los 570 alimentos del atlas con foto (+ Nutrition5k), por similitud de texto + palabras
+en común, y fallaba en cosas comunes (§3.13). Ahora (`src/food_nutrition/food_table.py`):
+- **Tabla:** los 1.057 alimentos de la base de Smart24Food con composición argentina (no solo los
+  que tienen foto), sus sinónimos ("Huevo duro"), y los ingredientes de Nutrition5k. Fuera: comida
+  rápida, suplementos y nombres con marca en las categorías propensas (bebidas, golosinas, yogures...).
+- **Puntaje:** similitud SigLIP 2 + palabras de la consulta presentes (las de preparación pesan 0,3)
+  − palabras que el candidato agrega sin que se pidieran (las de preparación pesan poco, "crudo" nada:
+  si no se aclara, gana lo simple) − penalización fuerte a formas secas/en polvo no pedidas (el puré
+  instantáneo tiene ~4 veces las kcal/g del real) + bonus si empiezan con la misma palabra. Palabras
+  normalizadas: sin tildes, sin plural, sin vocal final (asado = asada, tomates = tomate).
+
+Evaluación (`scripts/eval_food_lookup.py`, `reports/food_lookup.md`): 30 nombres para ajustar los
+pesos y 20 de control escritos a la vez y no usados al ajustar. Tres patrones de aceptación se
+ampliaron tras la primera corrida porque rechazaban respuestas correctas (marcados en el script).
+
+| | Antes | Ahora | Ahora, correcta entre las 3 opciones mostradas |
+|---|---|---|---|
+| Ajuste (30) | 57% | **87%** | 97% |
+| Control (20) | 61% | **94%** | 100% |
+
+La búsqueda de pesos dio una meseta (varias combinaciones con 87%): el método no depende de afinar
+números. Fallas que quedan: "puré de papa" (la base no tiene puré casero, solo instantáneo),
+"torta de chocolate" → torta frita, "huevo picado" → huevo frito, "empanada de carne" → empanadas de
+Nutrition5k. En las 6 fotos reales: 22 de 24 comidas con nutrientes correctos (antes ~12).
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

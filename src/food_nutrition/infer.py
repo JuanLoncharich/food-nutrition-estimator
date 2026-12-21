@@ -6,9 +6,9 @@ Pieces, all light enough for a laptop:
 - `Estimator.grams`: Model B (runs/combined/final_s0) on tokens of the pretrained ConvNeXt-T DINOv3.
   Foods are given by *name*, any name: each one is encoded with the SigLIP 2 text model and appended to
   the stored name table, so the model is asked about exactly the words given.
-- Nutrients per gram come from the closest stored name (atlas names: Argentine tables via Smart24Food;
-  Nutrition5k names: its ingredient table); the invisible part (oil, salt...) gets the Nutrition5k train
-  average.
+- Nutrients per gram: `food_table.Lookup` over every generic Smart24Food food (Argentine tables, 1,000+
+  foods, synonyms) and the Nutrition5k ingredients, with 2 alternatives shown; the invisible part (oil,
+  salt...) gets the Nutrition5k train average.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import pandas as pd
 import torch
 from PIL import Image, ImageOps
 
-from food_nutrition import atlas
+from food_nutrition.food_table import Lookup
 from food_nutrition.model_a import backbones
 from food_nutrition.model_a.data import crop_resize_4x3
 from food_nutrition.model_b import combined as C
@@ -44,10 +44,6 @@ def open_photo(path: str | Path) -> Image.Image:
 def nutrient_table() -> pd.DataFrame:
     """Per stored (canonical) name: nutrients per gram (kcal, fat, carb, protein)."""
     return C.nutrient_rows()
-
-
-def words(text: str) -> set[str]:
-    return {w for w in text.lower().replace(",", " ").replace("/", " ").split() if len(w) >= 3}
 
 
 @dataclass
@@ -72,6 +68,7 @@ class Estimator:
         # the checkpoint's text table (canonical names, plus name variants for v2 models)
         self.T = torch.from_numpy(np.load(ckpt.get("text_table", "data/cache/text_siglip2_n5k_atlas.npy")))
         self.table = nutrient_table()
+        self.lookup = Lookup()
         self.backbone = backbones.create("convnext_tiny_dinov3", pretrained=True).to(self.device).eval()
         mean, std = backbones.norm_stats(self.backbone)
         self.mean = torch.tensor(mean).view(1, 3, 1, 1)
@@ -103,17 +100,11 @@ class Estimator:
         q = torch.tensor([[n + i for i in range(len(foods))] + [len(T_ext)]], device=self.device)
         g = model(self.tokens(crop_resize_4x3(photo)), torch.zeros(0, device=self.device), q)[0].float().cpu().numpy()
 
-        known = self.table[self.table.kcal.notna() & ~self.table.name.isin(C.NOT_FOOD)]
-        sims = (q_emb @ self.T[: len(self.table)].T).numpy()[:, known.q.to_numpy()]
         items = []
         for i, food in enumerate(foods):
-            # text similarity, plus a bonus for words in common (short names match long ones)
-            qw = words(food)
-            bonus = np.array([len(qw & words(n)) / max(len(qw), 1) for n in known.name])
-            order = np.argsort(-(sims[i] + 0.1 * bonus))[:3]
-            best = known.iloc[order[0]]
-            alts = tuple(f"{known.iloc[k]['name']} ({known.iloc[k].source})" for k in order[1:])
-            items.append(Item(food, float(g[i]), f"{best['name']} ({best.source})", best[NUTR].to_numpy(float), alts))
+            m = self.lookup.match(food, 3, q_emb[i].numpy())
+            alts = tuple(f"{r.food} ({r.source})" for r in m.iloc[1:].itertuples())
+            items.append(Item(food, float(g[i]), f"{m.food[0]} ({m.source[0]})", m.loc[0, NUTR].to_numpy(float), alts))
         return items, float(g[-1])
 
     @torch.no_grad()

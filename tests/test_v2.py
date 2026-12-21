@@ -96,3 +96,17 @@ def test_own_photos_score():
     assert s["dentro ±25%"] == pytest.approx(2 / 3)
     assert s["%MAE total plato"] == pytest.approx((20 + 100) / 350)  # a: 170 vs 150, b: 100 vs 200
     assert s["%MAE kcal plato"] == pytest.approx((40 + 100) / 450)
+
+
+def test_food_name_normalisation_and_brands():
+    from food_nutrition.food_table import _branded, norm_words
+
+    assert norm_words("Tomates") == norm_words("tomate")
+    assert norm_words("asado") == norm_words("asada")
+    assert norm_words("nueces") == ["nuez"]
+    assert norm_words("Café con leche") == ["cafe", "lech"]
+    assert norm_words("Ñoquis de papa") == norm_words("ñoqui papa")
+    assert _branded("Agua saborizada Aquarius, varios sabores")
+    assert _branded("Alfajor triple relleno con dulce de leche tipo Tofi")
+    assert not _branded("Facturas simples (Medialuna dulce)")
+    assert not _branded("Ñoquis preparados a partir de polvo premezcla, SIN TACC")
