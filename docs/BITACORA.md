@@ -882,6 +882,15 @@ Conclusión de producto: el usuario tiene que poder **corregir** (elegir otra op
 cargar los nutrientes de su receta/etiqueta) y, en comidas contables (huevos, tostadas, empanadas),
 **dar la cantidad**: con el peso por unidad de la base, 3 huevos × 60 g es mejor que lo que ve el modelo.
 
+### 3.16 Correcciones del usuario en la herramienta (2026-12-21)
+
+`infer.parse_food` + `Estimator.grams`: por comida, el usuario puede dar **cantidad** ("3 huevos
+fritos" → 3 × peso por unidad de la base; 390 nombres lo tienen), **gramos pesados** ("150 g de
+arroz"), **elegir otra comida de la tabla** para los nutrientes ("tostadas @ Pan de molde con salvado
+(rodaja)") o **cargar sus nutrientes por 100 g** ("brownie proteico [kcal=350 prot=25 unidad=60]").
+El modelo igual se consulta y sus gramos quedan a la vista. Desayuno de §3.15 corregido: 230 g y
+456 kcal (antes 146 g / 370 kcal desde arriba y 316 g / 709 kcal a 45°).
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

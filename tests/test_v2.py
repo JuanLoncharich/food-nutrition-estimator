@@ -110,3 +110,20 @@ def test_food_name_normalisation_and_brands():
     assert _branded("Alfajor triple relleno con dulce de leche tipo Tofi")
     assert not _branded("Facturas simples (Medialuna dulce)")
     assert not _branded("Ñoquis preparados a partir de polvo premezcla, SIN TACC")
+
+
+def test_parse_food_corrections():
+    from food_nutrition.infer import parse_food
+
+    s = parse_food("3 huevos fritos")
+    assert (s.name, s.count, s.grams) == ("huevos fritos", 3, None)
+    s = parse_food("150 g de huevo")
+    assert (s.name, s.grams, s.count) == ("huevo", 150, None)
+    s = parse_food("2 tostadas @ Pan de molde con salvado (rodaja)")
+    assert (s.name, s.count, s.pick) == ("tostadas", 2, "Pan de molde con salvado (rodaja)")
+    s = parse_food("1 brownie proteico [kcal=350 prot=25,5 unidad=60]")
+    assert s.name == "brownie proteico" and s.count == 1 and s.unit_g == 60
+    assert s.per_100g[0] == 350 and s.per_100g[3] == 25.5 and np.isnan(s.per_100g[1])
+    assert parse_food("milanesa a caballo").count is None
+    with pytest.raises(ValueError):
+        parse_food("x [azucar=3]")

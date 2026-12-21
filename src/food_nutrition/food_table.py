@@ -79,17 +79,25 @@ def atlas_foods() -> pd.DataFrame:
                       "where IdNutriente in (1, 3, 4, 15)", con).groupby(["cq", "nid"]).v.first().unstack() / 100
     for nid, col in ((1, "kcal"), (4, "fat_g"), (15, "carb_g"), (3, "protein_g")):
         foods[col] = foods.cq.map(nut[nid])
+    # grams of one unit (huevo, rodaja, empanada...): the medium unit, else the mean of small and large
+    units = pd.read_sql("""select ar.IdAlimento id, u.Nombre size, r.Cantidad g from AlimentoRaciones ar
+        join Raciones r using(IdRacion) join Utensilios u using(IdUtensilio)
+        where u.Nombre in ('Unidad chica', 'Unidad mediana', 'Unidad grande')""", con)
+    unit = units.groupby("id").apply(lambda d: d.g[d["size"] == "Unidad mediana"].mean()
+                                     if (d["size"] == "Unidad mediana").any() else d.g.mean(), include_groups=False)
+    foods["unit_g"] = foods.id.map(unit)
     syn = pd.read_sql("select IdAlimento id, trim(Sinonimo) name from Sinonimos", con)
     cats = foods.cats.fillna("").str.split("|").map(set)
     drop = cats.map(lambda c: bool(c & DROP_CATEGORIES)) | (cats.map(lambda c: bool(c & BRAND_PRONE)) & foods.food.map(_branded))
     foods = foods[~drop & foods.kcal.notna()]
     syn = syn[~syn.name.str.startswith("Tipo") & ~syn.name.map(_branded) & syn.id.isin(foods.id)]
     rows = pd.concat([foods.assign(name=foods.food), syn.merge(foods.drop(columns="cats"), on="id")])
-    return rows.assign(source="atlas")[["name", "food", "source", *NUTR]]
+    return rows.assign(source="atlas")[["name", "food", "source", *NUTR, "unit_g"]]
 
 
 def table() -> pd.DataFrame:
-    """One row per searchable name: name, food (what is shown), source, nutrients per gram."""
+    """One row per searchable name: name, food (what is shown), source, nutrients per gram, grams of one
+    unit (atlas foods sold or served by the unit; NaN otherwise)."""
     v = vocab().drop_duplicates("name")
     v = v[v.kcal_per_g.notna() & ~v.name.isin(["plate only", "deprecated"])]
     n5k = pd.DataFrame({"name": v.name, "food": v.name, "source": "nutrition5k", "kcal": v.kcal_per_g,
@@ -137,3 +145,8 @@ class Lookup:
         s = self.scores(query, q_emb)
         out = self.t.assign(score=s).sort_values("score", ascending=False).drop_duplicates(["food", "source"])
         return out.head(k).reset_index(drop=True)
+
+    def find(self, name: str) -> pd.Series:
+        """A food the user picked by name: exact (case-insensitive) if it exists, else the best match."""
+        exact = self.t[self.t.food.str.lower() == name.strip().lower()]
+        return exact.iloc[0] if len(exact) else self.match(name, 1).iloc[0]

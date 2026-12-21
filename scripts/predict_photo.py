@@ -4,6 +4,12 @@
     uv run scripts/predict_photo.py foto.jpg --foods "milanesa de carne; puré de papa"
     uv run scripts/predict_photo.py foto.jpg --foods "..." --json
 
+Corrections, per food (any mix):
+    "3 huevos fritos"                               count x grams of one unit (from the table)
+    "150 g de arroz"                                grams you weighed
+    "2 tostadas @ Pan de molde con salvado (rodaja)" nutrients from that table food (see "also:" options)
+    "1 brownie proteico [kcal=350 prot=25 grasa=15 carb=30 unidad=60]"  your own nutrients per 100 g
+
 Without --foods it prints zero-shot suggestions (SigLIP 2, untrained for this) and, as a provisional
 estimate, weighs the top --auto suggestions. With --foods it weighs exactly those names (any wording,
 Spanish or English). Best results: one plate, landscape (horizontal) photo -- the model center-crops to

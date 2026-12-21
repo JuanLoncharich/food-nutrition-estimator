@@ -9,11 +9,17 @@ Pieces, all light enough for a laptop:
 - Nutrients per gram: `food_table.Lookup` over every generic Smart24Food food (Argentine tables, 1,000+
   foods, synonyms) and the Nutrition5k ingredients, with 2 alternatives shown; the invisible part (oil,
   salt...) gets the Nutrition5k train average.
+- The user can correct each food (`parse_food`): a count ("3 huevos fritos": count x grams of one unit
+  from the table), grams they weighed ("150 g de huevo"), another table food for the nutrients
+  ("tostadas @ Pan de molde con salvado (rodaja)") or their own nutrients per 100 g
+  ("brownie proteico [kcal=350 prot=25 grasa=15 carb=30 unidad=60]"). The model is still asked about
+  every food, and its grams are kept for reference.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,6 +52,45 @@ def nutrient_table() -> pd.DataFrame:
     return C.nutrient_rows()
 
 
+# keys accepted in [...] (per 100 g, as on a label), and their place in NUTR
+CUSTOM_KEYS = {"kcal": 0, "grasa": 1, "grasas": 1, "fat": 1, "carb": 2, "carbs": 2, "carbohidratos": 2, "hc": 2,
+               "prot": 3, "proteina": 3, "proteína": 3, "proteinas": 3, "proteínas": 3, "protein": 3}
+
+
+@dataclass
+class FoodSpec:
+    name: str
+    count: float | None = None             # "3 huevos fritos"
+    grams: float | None = None             # "150 g de huevo"
+    pick: str | None = None                # "... @ <table food>"
+    per_100g: np.ndarray | None = None     # "... [kcal=.. grasa=.. carb=.. prot=..]" (NaN where not given)
+    unit_g: float | None = None            # "... [unidad=60]"
+
+
+def parse_food(text: str) -> FoodSpec:
+    t, per_100g, unit = text.strip(), None, None
+    if m := re.search(r"\[(.*?)\]\s*$", t):
+        t = t[: m.start()].strip()
+        for key, val in re.findall(r"([^\s=]+)\s*=\s*([\d.,]+)", m.group(1).lower()):
+            v = float(val.replace(",", "."))
+            if key in ("unidad", "u", "unit"):
+                unit = v
+            elif key in CUSTOM_KEYS:
+                per_100g = np.full(len(NUTR), np.nan) if per_100g is None else per_100g
+                per_100g[CUSTOM_KEYS[key]] = v
+            else:
+                raise ValueError(f"unknown key '{key}' in '{text}': use kcal, grasa, carb, prot, unidad")
+    pick = None
+    if "@" in t:
+        t, pick = (x.strip() for x in t.split("@", 1))
+    count = grams = None
+    if m := re.match(r"^(\d+(?:[.,]\d+)?)\s*(?:g|gr|grs|gramos)\b\.?\s*(?:de\s+)?(.+)$", t, re.I):
+        grams, t = float(m[1].replace(",", ".")), m[2]
+    elif m := re.match(r"^(\d+(?:[.,]\d+)?)\s*(?:x\s+)?(.+)$", t, re.I):
+        count, t = float(m[1].replace(",", ".")), m[2]
+    return FoodSpec(t.strip(), count, grams, pick, per_100g, unit)
+
+
 @dataclass
 class Item:
     query: str
@@ -53,6 +98,7 @@ class Item:
     nutrients_from: str
     per_g: np.ndarray  # kcal, fat, carb, protein per gram
     alternatives: tuple[str, ...] = ()
+    grams_from: str = "model"
 
     def totals(self) -> np.ndarray:
         return self.grams * np.nan_to_num(self.per_g)
@@ -87,8 +133,11 @@ class Estimator:
         return f.flatten(2).transpose(1, 2).half().float()
 
     @torch.no_grad()
-    def grams(self, photo: Image.Image, foods: list[str]) -> tuple[list[Item], float]:
-        """Grams of each named food, plus grams of the invisible part (HIDDEN)."""
+    def grams(self, photo: Image.Image, foods: list[str | FoodSpec]) -> tuple[list[Item], float]:
+        """Grams of each named food (with the user's corrections, see `parse_food`), plus grams of the
+        invisible part (HIDDEN)."""
+        specs = [f if isinstance(f, FoodSpec) else parse_food(f) for f in foods]
+        foods = [s.name for s in specs]
         q_emb = torch.from_numpy(encode(foods))
         T_ext = torch.cat([self.T, q_emb])
         model = make_model(self.cfg, 0, 768, self.grid, T_ext)
@@ -101,10 +150,23 @@ class Estimator:
         g = model(self.tokens(crop_resize_4x3(photo)), torch.zeros(0, device=self.device), q)[0].float().cpu().numpy()
 
         items = []
-        for i, food in enumerate(foods):
+        for i, (food, sp) in enumerate(zip(foods, specs)):
             m = self.lookup.match(food, 3, q_emb[i].numpy())
-            alts = tuple(f"{r.food} ({r.source})" for r in m.iloc[1:].itertuples())
-            items.append(Item(food, float(g[i]), f"{m.food[0]} ({m.source[0]})", m.loc[0, NUTR].to_numpy(float), alts))
+            row = self.lookup.find(sp.pick) if sp.pick else m.iloc[0]
+            if sp.per_100g is not None:
+                per_g, source, unit = sp.per_100g / 100, "your values", sp.unit_g
+            else:
+                per_g, source = row[NUTR].to_numpy(float), f"{row.food} ({row.source})"
+                unit = sp.unit_g or row.unit_g
+            alts = tuple(f"{r.food} ({r.source})" for r in m.itertuples() if f"{r.food} ({r.source})" != source)[:2]
+            grams, how = float(g[i]), "model"
+            if sp.grams is not None:
+                grams, how = sp.grams, f"you ({g[i]:.0f} by the model)"
+            elif sp.count is not None and unit and unit == unit:  # not NaN
+                grams, how = sp.count * float(unit), f"{sp.count:g} x {float(unit):g} g ({g[i]:.0f} by the model)"
+            elif sp.count is not None:
+                how = "model (no unit weight: add [unidad=<g>])"
+            items.append(Item(food, grams, source, per_g, alts, how))
         return items, float(g[-1])
 
     @torch.no_grad()
@@ -125,18 +187,19 @@ class Estimator:
 
 
 def report(items: list[Item], hidden_g: float, hidden_per_g: np.ndarray) -> str:
-    rows = [(it.query, it.grams, *it.totals(), it.nutrients_from + (f"  [also: {'; '.join(it.alternatives)}]" if it.alternatives else ""))
-            for it in items]
-    rows.append(("(invisible: oil, salt...)", hidden_g, *(hidden_g * hidden_per_g), "Nutrition5k average"))
-    df = pd.DataFrame(rows, columns=["food", "grams", *NUTR, "nutrients from"])
+    rows = [(it.query, it.grams, it.grams_from, *it.totals(),
+             it.nutrients_from + (f"  [also: {'; '.join(it.alternatives)}]" if it.alternatives else "")) for it in items]
+    rows.append(("(invisible: oil, salt...)", hidden_g, "model", *(hidden_g * hidden_per_g), "Nutrition5k average"))
+    df = pd.DataFrame(rows, columns=["food", "grams", "grams from", *NUTR, "nutrients from"])
     tot = df[["grams", *NUTR]].sum()
-    df.loc[len(df)] = ["TOTAL", *tot.to_numpy(), ""]
+    df.loc[len(df)] = ["TOTAL", *tot.to_numpy()[:1], "", *tot.to_numpy()[1:], ""]
     return df.round(1).to_markdown(index=False)
 
 
 def to_json(items: list[Item], hidden_g: float, hidden_per_g: np.ndarray) -> str:
-    out = [{"food": it.query, "grams": round(it.grams, 1), **dict(zip(NUTR, np.round(it.totals(), 1).tolist())),
-            "nutrients_from": it.nutrients_from} for it in items]
+    out = [{"food": it.query, "grams": round(it.grams, 1), "grams_from": it.grams_from,
+            **dict(zip(NUTR, np.round(it.totals(), 1).tolist())), "nutrients_from": it.nutrients_from,
+            "alternatives": list(it.alternatives)} for it in items]
     out.append({"food": "(invisible)", "grams": round(hidden_g, 1),
                 **dict(zip(NUTR, np.round(hidden_g * hidden_per_g, 1).tolist()))})
     return json.dumps(out, ensure_ascii=False, indent=1)
