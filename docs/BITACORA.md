@@ -687,6 +687,57 @@ pesa las 2 primeras como estimación provisoria.
 - (3) Mirar si una pérdida relativa (error porcentual o en escala log) corrige el sesgo hacia el
   medio; hoy la pérdida es absoluta en gramos/kcal y pesa más los platos grandes.
 
+### 3.10 Arreglos: variantes de nombre y comidas ausentes (2026-12-21)
+
+Juan eligió atacar las debilidades (1) y (2) de §3.9. Implementación en
+`src/food_nutrition/model_b/combined.py` (`name_variants`, `AugmentedQueries`) y
+`scripts/train_combined_v2.py`. Mismo split que §3.8 (86 comidas del atlas afuera); todas las
+corridas usan la misma tabla de nombres (1.126 canónicos + 464 variantes) y la misma arquitectura.
+- **Variantes de nombre:** en cada muestra, la pregunta usa al azar el nombre completo, una forma
+  corta (antes de la primera coma, las primeras 3 palabras), los sinónimos del atlas (sin los
+  "Tipo <marca>") o los otros nombres de la misma foto.
+- **Comidas ausentes:** en cada muestra se agregan comidas que **no** están, con objetivo 0 g y sus
+  propios nutrientes por gramo. Nunca se elige algo parecido a lo presente (similitud de texto
+  < 0,88 y sin palabras de 4+ letras en común).
+- Evaluación nueva: nombres cortos en el atlas, gramos predichos para 2 ausentes fijas por foto, y
+  cuánto se mueven las respuestas presentes al agregarlas.
+
+**Resultados** (`reports/model_b/combined_v2.md`, `_runs.csv`; media de 2 semillas):
+
+| | base | v2 (variantes + 2 ausentes siempre) | **neg (0–2 ausentes al azar, sin variantes)** |
+|---|---|---|---|
+| Nutrition5k val, masa / kcal | 14,5% / 15,8% | 19,9% / 22,6% | **14,5% / 15,5%** |
+| Atlas nunca visto, gramos | 22,0% | 28,1% | **20,7%** |
+| Atlas, fotos dentro de ±25% | 56% | 49% | **62%** |
+| Atlas con nombre corto | 22,0% | 28,1% | 20,6% |
+| Ausentes: gramos inventados (N5k / atlas) | 51 / 59 g | 2,1 / 6,4 g | **1,7 / 4,9 g** |
+| Ausentes por debajo de 5 g (N5k / atlas) | 12% / 14% | 94% / 90% | **94% / 92%** |
+| Cuánto se mueven las presentes al agregar ausentes (N5k / atlas) | 8% / 7% | 17% / 31% | **3% / 10%** |
+
+**Lectura:**
+1. **Las preguntas por ausentes resuelven el problema** (de ~55 g inventados a ~2–5 g) **sin costo**,
+   y hasta mejoran el atlas (22,0% → 20,7%).
+2. **Las variantes de nombre empeoraban todo.** Además, no hacían falta: en la evaluación honesta, el
+   modelo base ya daba el mismo error con nombres cortos que con completos (22,0% en ambos), así que
+   la sensibilidad a la redacción de §3.9 era sobre todo un caso puntual (la milanesa, una pieza
+   grande y única). Hipótesis del daño: ruido de etiquetas (el atlas usa la misma foto para comidas
+   distintas: cebolla picada ↔ cebolla de verdeo) y la mezcla con siempre 2 ausentes.
+3. **Desajuste detectado en la v2:** entrenó siempre con 2 ausentes, pero se elegía la época y se
+   evaluaba sin ellas. Aun midiéndola con ausentes sigue peor (16,1% en N5k), así que el problema
+   no era solo ese. En `neg` la cantidad es al azar (0–2), y las dos situaciones quedan cubiertas.
+4. **Modelo para usar:** `runs/combined_v2/final_neg_s0` (`neg` con todas las fotos del atlas;
+   Nutrition5k val 14,0% / 15,4%). La herramienta de fotos lo usa por defecto.
+
+**Herramienta** (`infer.py`): los nutrientes ahora se eligen por similitud de texto + palabras en
+común, y se muestran 2 alternativas. Prueba a mano: "milanesa a caballo" → la milanesa correcta
+(antes "panceta frita"); papas fritas, ensalada y flan ausentes → 0 g. Sigue subestimando la
+milanesa (324 g reales; 123–162 g según el nombre): es la debilidad (3), tirar hacia el medio.
+
+**Operación:** el vigilante de temperatura vivía en `/tmp` y se borró en un reinicio, así que los
+primeros ~2 min de la v2 corrieron sin vigilancia (sin consecuencias). Ahora está en
+`scripts/health_watch.sh`. El turbo del CPU volvió a prenderse con el reinicio: máximo 91 °C, sin
+alertas.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

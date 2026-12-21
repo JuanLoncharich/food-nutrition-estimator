@@ -118,3 +118,135 @@ def names_frame() -> pd.DataFrame:
     rows = [(i, n, "nutrition5k") for i, n in enumerate(n5k)] + [(generic_idx(), "food", "generic")]
     rows += [(generic_idx() + 1 + i, n, "atlas") for i, n in enumerate(atlas_names())] + [(hidden_idx(), "HIDDEN", "hidden")]
     return pd.DataFrame(rows, columns=["q", "name", "source"])
+
+
+# ---------------------------------------------------------------------------------------------
+# v2 training: name variants and absent-food (negative) queries (bitácora §3.10)
+
+SYN_DB = Path("data/raw/smart24food/app_assets/data/DB_sMARt24Food.db")
+NOT_FOOD = {"plate only", "deprecated", "food"}
+
+
+def nutrient_rows() -> pd.DataFrame:
+    """Per stored name (row of the text table): nutrients per gram (kcal, fat, carb, protein)."""
+    from food_nutrition.model_b.text_queries import vocab
+
+    v = vocab().drop_duplicates("name").set_index("name")[["kcal_per_g", "fat_per_g", "carb_per_g", "protein_per_g"]]
+    a = atlas.portions().groupby("food")[atlas.NUTRIENTS].mean()
+    out = names_frame()
+    vals = []
+    for name, src in zip(out.name, out.source):
+        vals.append(v.loc[name].to_numpy() if src == "nutrition5k" else a.loc[name].to_numpy() if src == "atlas"
+                    else np.full(4, np.nan))
+    return out.assign(**dict(zip(["kcal", "fat_g", "carb_g", "protein_g"], np.array(vals, dtype=float).T)))
+
+
+def short_forms(name: str) -> set[str]:
+    """Shorter ways to say an atlas name: before the first comma, and its first three words."""
+    base = name.split(",")[0].strip()
+    out = {base}
+    words = base.split()
+    if len(words) > 3:
+        out.add(" ".join(words[:3]))
+    return {s for s in out if s and s != name.strip()}
+
+
+def name_variants() -> tuple[list[str], dict[int, list[int]]]:
+    """Extra names appended after the canonical table, and canonical row -> rows usable for it
+    (itself included): other names of the same photo, atlas synonyms (brand-like "Tipo ..." ones
+    dropped) and short forms of all of them."""
+    import sqlite3
+
+    con = sqlite3.connect(f"file:{SYN_DB}?mode=ro", uri=True)
+    syn = pd.read_sql("select a.Nombre food, s.Sinonimo syn from Sinonimos s join Alimentos a using(IdAlimento)", con)
+    syn = syn[~syn.syn.str.startswith("Tipo")]
+    syn_of = syn.groupby(syn.food.str.strip()).syn.apply(list).to_dict()
+    p = atlas.portions()
+    canon = {n: generic_idx() + 1 + i for i, n in enumerate(atlas_names())}
+    extra: list[str] = []
+    row_of: dict[str, int] = {}
+    variants: dict[int, list[int]] = {}
+    base = len(text_table())
+    for food, group in p.groupby("food"):
+        names = {food} | {n.strip() for fs in group.foods for n in fs.split(" ; ")}
+        names |= {s for n in list(names) for s in syn_of.get(n.strip(), [])}
+        names |= {s for n in list(names) for s in short_forms(n)}
+        rows = [canon[food]]
+        for n in sorted(names - {food}):
+            if n not in row_of:
+                row_of[n] = base + len(extra)
+                extra.append(n)
+            rows.append(row_of[n])
+        variants[canon[food]] = rows
+    return extra, variants
+
+
+def full_text_table() -> tuple[np.ndarray, dict[int, list[int]]]:
+    """Canonical table + variant rows (cached), and the canonical -> variant rows map."""
+    extra, variants = name_variants()
+    path = CACHE / "text_siglip2_n5k_atlas_variants.npy"
+    T = text_table()
+    if path.exists() and len(np.load(path)) == len(T) + len(extra):
+        return np.load(path), variants
+    full = np.concatenate([T, encode(extra)])
+    np.save(path, full)
+    return full, variants
+
+
+class AugmentedQueries(Dataset):
+    """Wraps a (Concat)PortionDataset built with the canonical table (HIDDEN = hidden_idx()):
+    moves HIDDEN to `new_hidden` (the end of the table with variants); in training, swaps each
+    query for a random variant of its name and fills free slots with `n_neg` absent foods
+    (target 0 g, their own nutrients per gram). A negative is never similar to a present food:
+    text similarity < `max_sim` and no shared word of 4+ letters."""
+
+    def __init__(self, ds, new_hidden: int, variants: dict[int, list[int]] | None = None, n_neg: int = 0,
+                 table: np.ndarray | None = None, seed: int | None = None, max_sim: float = 0.88,
+                 random_count: bool = False):
+        self.ds, self.t, self.feats = ds, ds.t, ds.feats
+        self.old_hidden, self.new_hidden = hidden_idx(), new_hidden
+        self.variants, self.n_neg, self.max_sim = variants, n_neg, max_sim
+        self.seed = seed  # fixed negatives per item (evaluation) if set
+        self.random_count = random_count  # 0..n_neg absent foods per item, so both cases are in-distribution
+        if n_neg:
+            rows = nutrient_rows()
+            ok = rows.kcal.notna() & ~rows.name.isin(NOT_FOOD)
+            self.pool = rows.q[ok].to_numpy()
+            self.dens = np.nan_to_num(rows[["kcal", "fat_g", "carb_g", "protein_g"]].to_numpy(np.float32))
+            T = text_table() if table is None else table[: len(text_table())]
+            self.sim = T @ T.T
+            self.words = [{w for w in str(n).lower().replace(",", " ").split() if len(w) >= 4} for n in rows.name]
+
+    def __len__(self) -> int:
+        return len(self.ds)
+
+    def negatives(self, present: np.ndarray, rng: np.random.Generator, k: int) -> list[int]:
+        out = []
+        pw = set().union(*(self.words[p] for p in present)) if len(present) else set()
+        for c in rng.permutation(self.pool):
+            if len(out) == k:
+                break
+            if len(present) and self.sim[c, present].max() >= self.max_sim:
+                continue
+            if self.words[c] & pw:
+                continue
+            out.append(int(c))
+        return out
+
+    def __getitem__(self, i: int):
+        tokens, depth, q, g, dens, totals, idx = self.ds[i]
+        q, g, dens = q.clone(), g.clone(), dens.clone()
+        named = (q >= 0) & (q != self.old_hidden)
+        if self.n_neg:
+            rng = np.random.default_rng(None if self.seed is None else (self.seed, int(idx)))
+            k = int(rng.integers(0, self.n_neg + 1)) if self.random_count else self.n_neg
+            free = torch.nonzero(q < 0).flatten()[:k]
+            for slot, c in zip(free.tolist(), self.negatives(q[named].numpy(), rng, len(free))):
+                q[slot], g[slot], dens[slot] = c, 0.0, torch.from_numpy(self.dens[c])
+        if self.variants:
+            for slot in torch.nonzero(named).flatten().tolist():
+                opts = self.variants.get(int(q[slot]))
+                if opts:
+                    q[slot] = int(np.random.choice(opts))
+        q[q == self.old_hidden] = self.new_hidden
+        return tokens, depth, q, g, dens, totals, idx

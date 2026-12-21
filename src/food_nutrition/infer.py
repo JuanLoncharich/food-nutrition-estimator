@@ -30,25 +30,18 @@ from food_nutrition.model_b.text_queries import TEXT_MODEL, build_text_targets, 
 from food_nutrition.model_b.train import Config, make_model
 from food_nutrition.model_b.data import hidden_density
 
-RUN = Path("runs/combined/final_s0")
+# absent-food training (bitácora §3.10); falls back to the first combined model
+RUN = Path("runs/combined_v2/final_neg_s0") if Path("runs/combined_v2/final_neg_s0/best.pt").exists() else Path("runs/combined/final_s0")
 NUTR = ["kcal", "fat_g", "carb_g", "protein_g"]
 
 
 def nutrient_table() -> pd.DataFrame:
-    """Per stored name: nutrients per gram (kcal, fat, carb, protein)."""
-    names = C.names_frame()
-    v = vocab().set_index("name")[["kcal_per_g", "fat_per_g", "carb_per_g", "protein_per_g"]]
-    a = atlas.portions().groupby("food")[atlas.NUTRIENTS].mean()
-    rows = []
-    for q, name, src in names.itertuples(index=False):
-        if src == "nutrition5k":
-            d = v.loc[name].to_numpy() if not isinstance(v.loc[name], pd.DataFrame) else v.loc[name].iloc[0].to_numpy()
-        elif src == "atlas":
-            d = a.loc[name].to_numpy()
-        else:
-            d = np.full(4, np.nan)
-        rows.append((q, name, src, *d))
-    return pd.DataFrame(rows, columns=["q", "name", "source", *NUTR])
+    """Per stored (canonical) name: nutrients per gram (kcal, fat, carb, protein)."""
+    return C.nutrient_rows()
+
+
+def words(text: str) -> set[str]:
+    return {w for w in text.lower().replace(",", " ").replace("/", " ").split() if len(w) >= 3}
 
 
 @dataclass
@@ -57,6 +50,7 @@ class Item:
     grams: float
     nutrients_from: str
     per_g: np.ndarray  # kcal, fat, carb, protein per gram
+    alternatives: tuple[str, ...] = ()
 
     def totals(self) -> np.ndarray:
         return self.grams * np.nan_to_num(self.per_g)
@@ -69,7 +63,8 @@ class Estimator:
         self.cfg = Config(**ckpt["config"])
         self.grid = tuple(ckpt["grid_hw"])
         self.state = ckpt["model"]
-        self.T = C.text_table_tensor()
+        # the checkpoint's text table (canonical names, plus name variants for v2 models)
+        self.T = torch.from_numpy(np.load(ckpt.get("text_table", "data/cache/text_siglip2_n5k_atlas.npy")))
         self.table = nutrient_table()
         self.backbone = backbones.create("convnext_tiny_dinov3", pretrained=True).to(self.device).eval()
         mean, std = backbones.norm_stats(self.backbone)
@@ -102,13 +97,17 @@ class Estimator:
         q = torch.tensor([[n + i for i in range(len(foods))] + [len(T_ext)]], device=self.device)
         g = model(self.tokens(crop_resize_4x3(photo)), torch.zeros(0, device=self.device), q)[0].float().cpu().numpy()
 
-        sims = (q_emb @ self.T.T).numpy()  # closest stored name gives the nutrients
-        known = self.table[self.table.kcal.notna()]
+        known = self.table[self.table.kcal.notna() & ~self.table.name.isin(C.NOT_FOOD)]
+        sims = (q_emb @ self.T[: len(self.table)].T).numpy()[:, known.q.to_numpy()]
         items = []
         for i, food in enumerate(foods):
-            j = known.index[np.argmax(sims[i, known.q.to_numpy()])]
-            row = known.loc[j]
-            items.append(Item(food, float(g[i]), f"{row['name']} ({row.source})", row[NUTR].to_numpy(float)))
+            # text similarity, plus a bonus for words in common (short names match long ones)
+            qw = words(food)
+            bonus = np.array([len(qw & words(n)) / max(len(qw), 1) for n in known.name])
+            order = np.argsort(-(sims[i] + 0.1 * bonus))[:3]
+            best = known.iloc[order[0]]
+            alts = tuple(f"{known.iloc[k]['name']} ({known.iloc[k].source})" for k in order[1:])
+            items.append(Item(food, float(g[i]), f"{best['name']} ({best.source})", best[NUTR].to_numpy(float), alts))
         return items, float(g[-1])
 
     @torch.no_grad()
@@ -122,14 +121,15 @@ class Estimator:
         e = model.get_image_features(**proc(images=photo.convert("RGB"), return_tensors="pt"))
         e = e.pooler_output if hasattr(e, "pooler_output") else e
         e = torch.nn.functional.normalize(e, dim=-1)[0]
-        sim = (self.T @ e).numpy()
+        sim = (self.T[: len(self.table)] @ e).numpy()
         named = self.table[self.table.source.isin(["nutrition5k", "atlas"]) & ~self.table.name.isin(["plate only", "deprecated"])]
         top = named.assign(similarity=sim[named.q.to_numpy()]).nlargest(k, "similarity")
         return top[["name", "source", "similarity"]].reset_index(drop=True)
 
 
 def report(items: list[Item], hidden_g: float, hidden_per_g: np.ndarray) -> str:
-    rows = [(it.query, it.grams, *it.totals(), it.nutrients_from) for it in items]
+    rows = [(it.query, it.grams, *it.totals(), it.nutrients_from + (f"  [also: {'; '.join(it.alternatives)}]" if it.alternatives else ""))
+            for it in items]
     rows.append(("(invisible: oil, salt...)", hidden_g, *(hidden_g * hidden_per_g), "Nutrition5k average"))
     df = pd.DataFrame(rows, columns=["food", "grams", *NUTR, "nutrients from"])
     tot = df[["grams", *NUTR]].sum()
