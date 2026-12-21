@@ -79,3 +79,20 @@ def test_atlas_split_is_by_food():
     f = p.set_index("image").food_id
     assert not set(f.loc[tr]) & set(f.loc[va])
     assert len(tr) + len(va) == len(p)
+
+
+def test_own_photos_score():
+    import importlib.util
+
+    import pandas as pd
+
+    spec = importlib.util.spec_from_file_location("eval_own", "scripts/eval_own_photos.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    df = pd.DataFrame({"foto": ["a", "a", "b"], "real_g": [100.0, 50.0, 200.0], "pred_g": [120.0, 50.0, 100.0],
+                       "kcal_g": [2.0, 1.0, 1.0]})
+    s = mod.score(df, "pred_g")
+    assert s["%MAE gramos"] == pytest.approx(120 / 350)
+    assert s["dentro ±25%"] == pytest.approx(2 / 3)
+    assert s["%MAE total plato"] == pytest.approx((20 + 100) / 350)  # a: 170 vs 150, b: 100 vs 200
+    assert s["%MAE kcal plato"] == pytest.approx((40 + 100) / 450)

@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 
 from food_nutrition import atlas
 from food_nutrition.model_a import backbones
@@ -33,6 +33,11 @@ from food_nutrition.model_b.data import hidden_density
 # absent-food training (bitácora §3.10); falls back to the first combined model
 RUN = Path("runs/combined_v2/final_neg_s0") if Path("runs/combined_v2/final_neg_s0/best.pt").exists() else Path("runs/combined/final_s0")
 NUTR = ["kcal", "fat_g", "carb_g", "protein_g"]
+
+
+def open_photo(path: str | Path) -> Image.Image:
+    """Phone photos store their rotation in EXIF; apply it so the model sees the plate upright."""
+    return ImageOps.exif_transpose(Image.open(path))
 
 
 def nutrient_table() -> pd.DataFrame:

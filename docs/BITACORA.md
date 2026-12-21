@@ -781,6 +781,21 @@ pérdida: una referencia de escala en la foto (tamaño del plato, cubiertos), pr
 fotos de porciones grandes, entrenar de punta a punta (§3.4), y el set propio de fotos pesadas para
 medir en condiciones reales.
 
+### 3.12 Set propio: protocolo y evaluación (2026-12-21)
+
+Para medir en fotos reales (no de estudio): protocolo en [`SET_PROPIO.md`](SET_PROPIO.md) (pesar
+cada comida por separado con tara, 2 fotos horizontales por plato: desde arriba y a 45°) y
+`scripts/eval_own_photos.py` (error por comida y por plato, ±25%, sesgo, por tipo de foto, contra la
+"porción típica" = mediana de esa comida en los datos de entrenamiento). Las fotos quedan en
+`data/own/` (no se suben). Prueba del script con 6 fotos del atlas: corre (6% de error, pero el
+modelo final ya vio esas fotos; solo prueba el código).
+
+**Hallazgo al mirar fotos reales de Juan:** son verticales (3:4 y 9:16) y el modelo recorta al
+centro en 4:3 apaisado, así que una foto 9:16 conserva solo el 42% central de la altura; en un
+desayuno fotografiado desde arriba, el plato quedaba medio afuera. Ahora también se aplica la
+rotación EXIF del celular (`infer.open_photo`). Pendiente decidir qué hacer con las verticales
+(pedir fotos horizontales, rotarlas 90° —inocuo en fotos cenitales— o rellenar los costados).
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

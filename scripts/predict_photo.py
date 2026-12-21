@@ -6,16 +6,15 @@
 
 Without --foods it prints zero-shot suggestions (SigLIP 2, untrained for this) and, as a provisional
 estimate, weighs the top --auto suggestions. With --foods it weighs exactly those names (any wording,
-Spanish or English). Best results: one plate, shot from about 45 degrees or from above, with the plate
-and cutlery in frame (that is what the training photos look like).
+Spanish or English). Best results: one plate, landscape (horizontal) photo -- the model center-crops to
+4:3 landscape --, shot from about 45 degrees or from above, with the plate and cutlery in frame (that is
+what the training photos look like).
 """
 
 import argparse
 from pathlib import Path
 
-from PIL import Image
-
-from food_nutrition.infer import Estimator, report, to_json
+from food_nutrition.infer import Estimator, open_photo, report, to_json
 
 
 def main() -> None:
@@ -26,7 +25,7 @@ def main() -> None:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
-    photo = Image.open(args.photo)
+    photo = open_photo(args.photo)
     est = Estimator()
     if args.foods:
         foods = [f.strip() for f in args.foods.split(";") if f.strip()]
