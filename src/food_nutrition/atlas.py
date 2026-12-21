@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from food_nutrition.model_a.data import IMG_HW
+from food_nutrition.model_a.data import IMG_HW, crop_resize_4x3
 
 ROOT = Path("data/raw/smart24food/app_assets/images")
 TABLE = Path("data/processed/smart24food_portions.parquet")  # built by scripts/explore_smart24food.py
@@ -41,24 +41,8 @@ def split_by_food(p: pd.DataFrame) -> tuple[list[str], list[str]]:
 
 
 def load_photo(name: str) -> np.ndarray:
-    """RGB uint8 at IMG_HW: transparency onto white, center crop to 4:3, resize."""
-    im = Image.open(ROOT / name)
-    if im.mode in ("P", "RGBA", "LA"):
-        im = im.convert("RGBA")
-        bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
-        im = Image.alpha_composite(bg, im)
-    im = im.convert("RGB")
-    h, w = IMG_HW
-    target = w / h
-    if im.width / im.height > target:  # too wide: crop the sides
-        cw = int(round(im.height * target))
-        x0 = (im.width - cw) // 2
-        im = im.crop((x0, 0, x0 + cw, im.height))
-    else:  # too tall: crop top and bottom
-        ch = int(round(im.width / target))
-        y0 = (im.height - ch) // 2
-        im = im.crop((0, y0, im.width, y0 + ch))
-    return np.asarray(im.resize((w, h), Image.Resampling.BILINEAR, reducing_gap=None))
+    """RGB uint8 at IMG_HW (center crop to 4:3, see `model_a.data.crop_resize_4x3`)."""
+    return crop_resize_4x3(Image.open(ROOT / name))
 
 
 def write_split(split: str, ids: list[str]) -> None:

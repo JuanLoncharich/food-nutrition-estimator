@@ -44,6 +44,25 @@ def eval_transform(mean, std) -> T.Compose:
     ])
 
 
+
+def crop_resize_4x3(im: Image.Image) -> np.ndarray:
+    """Any photo -> RGB uint8 at IMG_HW: transparency onto white, center crop to 4:3, resize."""
+    if im.mode in ("P", "RGBA", "LA"):
+        im = im.convert("RGBA")
+        im = Image.alpha_composite(Image.new("RGBA", im.size, (255, 255, 255, 255)), im)
+    im = im.convert("RGB")
+    h, w = IMG_HW
+    target = w / h
+    if im.width / im.height > target:  # too wide: crop the sides
+        cw = int(round(im.height * target))
+        x0 = (im.width - cw) // 2
+        im = im.crop((x0, 0, x0 + cw, im.height))
+    else:  # too tall: crop top and bottom
+        ch = int(round(im.width / target))
+        y0 = (im.height - ch) // 2
+        im = im.crop((0, y0, im.width, y0 + ch))
+    return np.array(im.resize((w, h), Image.Resampling.BILINEAR, reducing_gap=None))
+
 def cached_images(split: str) -> np.ndarray:
     """All images of a split resized to IMG_HW, as a uint8 (N, H, W, 3) memmap.
 

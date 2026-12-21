@@ -639,6 +639,54 @@ Entrenado con todo: Nutrition5k train + las 2.482 fotos del atlas; la época se 
 Nutrition5k.
 
 
+### 3.9 Herramienta para probar con una foto, y debilidades encontradas a mano (2026-12-21)
+
+Trabajo sin supervisión (Juan dejó la PC un rato). Sin entrenamientos nuevos ni test: solo código,
+pruebas y análisis de lo ya entrenado.
+
+**Herramienta** (`src/food_nutrition/infer.py`, `scripts/predict_photo.py`):
+`uv run scripts/predict_photo.py foto.jpg --foods "milanesa de carne; puré de papa"` da gramos, kcal
+y macros por comida, más la parte invisible (aceite, sal), con el modelo `final` de §3.8. Los
+nombres son libres: cada uno se codifica con SigLIP 2 y se agrega a la tabla, así el modelo responde
+exactamente por esas palabras. Los nutrientes salen del nombre guardado más parecido (atlas o
+Nutrition5k). Sin `--foods`, sugiere comidas *zero-shot* (SigLIP 2 imagen-texto, sin entrenar) y
+pesa las 2 primeras como estimación provisoria.
+- Verificado: desde la foto da lo mismo que sobre los tokens guardados (arroz con leche: 86,5 vs
+  86,4 g, etc.).
+- El recorte 4:3 quedó en una función compartida (`model_a.data.crop_resize_4x3`), con resultados
+  idénticos al cache del atlas.
+- 4 tests nuevos (`tests/test_v2.py`): HIDDEN es el último índice y agregar nombres no cambia las
+  respuestas de los existentes, concatenación con índices globales, recorte centrado, split del
+  atlas por alimento. 14/14 pasan.
+
+**Debilidades encontradas probando a mano** (milanesa a caballo, 324 g, una foto de entrenamiento):
+
+| Nombre usado | Gramos | Nutrientes tomados de |
+|---|---|---|
+| "Milanesa a caballo de carne vacuna rebozada frita" (exacto) | 142 | la misma (bien) |
+| "milanesa a caballo" | 80 | Panceta frita (mal) |
+| "milanesa de carne con huevo frito" | 134 | Tarta de carne picada y huevo (mal) |
+| "breaded beef cutlet with fried egg" | 109 | fried eggs (mal) |
+| "milanesa a caballo" + "papas fritas" (que no están) | 65 + **47** | — |
+
+1. **Sensible a la redacción:** la misma foto da 80–142 g según la frase, y la búsqueda de
+   nutrientes por similitud de texto elige mal con nombres cortos.
+2. **Inventa gramos para comidas ausentes:** nunca se entrenó con preguntas por algo que no está.
+3. **Tira hacia el medio** (evaluación honesta de §3.8, comidas nunca vistas): porciones < 30 g
+   sobreestimadas +35%, > 250 g subestimadas −19%. Por utensilio: plato playo 15% de error,
+   unidad mediana 19%, plato hondo 25%, bowl 30%, **taza 51%** (líquidos: no se ve la altura).
+4. **Sugerencias zero-shot flojas:** acierta el melón en Nutrition5k; al arroz con leche lo confunde
+   con cottage cheese, arroz o yogur. El reconocimiento real es el paso 2.
+
+**Arreglos propuestos (sin hacer; para decidir con Juan):**
+- (1) Entrenar con **variantes de nombre**: la tabla `Sinonimos` del atlas (111), los nombres de las
+  fotos compartidas (una empanada = 11 nombres) y versiones cortas. Para nutrientes, búsqueda léxica
+  + embedding y mostrar al usuario las 3 mejores opciones para elegir.
+- (2) **Preguntas negativas**: en cada plato de entrenamiento, preguntar también por 1–2 comidas que
+  no están, con objetivo 0 g.
+- (3) Mirar si una pérdida relativa (error porcentual o en escala log) corrige el sesgo hacia el
+  medio; hoy la pérdida es absoluta en gramos/kcal y pesa más los platos grandes.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |
