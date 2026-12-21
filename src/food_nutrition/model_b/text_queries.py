@@ -10,6 +10,7 @@ Query indices: 0..n-1 = the ingredients of data/ingredients_vocab.csv (row order
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 import numpy as np
@@ -36,20 +37,27 @@ def hidden_idx() -> int:
     return len(vocab()) + 1
 
 
+@functools.cache
+def siglip(device: str | None = None):
+    """(SigLIP 2 model, tokenizer, image processor), loaded once per process, on GPU if there is one."""
+    from transformers import AutoImageProcessor, AutoModel, AutoTokenizer
+
+    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    model = AutoModel.from_pretrained(TEXT_MODEL).eval().to(device)
+    return model, AutoTokenizer.from_pretrained(TEXT_MODEL), AutoImageProcessor.from_pretrained(TEXT_MODEL)
+
+
 @torch.no_grad()
 def encode(texts: list[str]) -> np.ndarray:
     """L2-normalized SigLIP 2 text embeddings, (len(texts), 768)."""
-    from transformers import AutoModel, AutoTokenizer
-
-    tok = AutoTokenizer.from_pretrained(TEXT_MODEL)
-    model = AutoModel.from_pretrained(TEXT_MODEL).eval()
+    model, tok, _ = siglip()
     out = []
     for s in range(0, len(texts), 128):
         x = tok(texts[s:s + 128], padding="max_length", max_length=64, truncation=True, return_tensors="pt")
-        e = model.get_text_features(**x)
+        e = model.get_text_features(**x.to(model.device))
         e = e.pooler_output if hasattr(e, "pooler_output") else e
         out.append(torch.nn.functional.normalize(e, dim=-1))
-    return torch.cat(out).numpy().astype(np.float32)
+    return torch.cat(out).float().cpu().numpy()
 
 
 def text_embeddings() -> np.ndarray:

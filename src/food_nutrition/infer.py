@@ -32,7 +32,7 @@ from food_nutrition.food_table import Lookup
 from food_nutrition.model_a import backbones
 from food_nutrition.model_a.data import crop_resize_4x3
 from food_nutrition.model_b import combined as C
-from food_nutrition.model_b.text_queries import TEXT_MODEL, build_text_targets, encode, vocab
+from food_nutrition.model_b.text_queries import build_text_targets, encode, siglip
 from food_nutrition.model_b.train import Config, make_model
 from food_nutrition.model_b.data import hidden_density
 
@@ -99,6 +99,7 @@ class Item:
     per_g: np.ndarray  # kcal, fat, carb, protein per gram
     alternatives: tuple[str, ...] = ()
     grams_from: str = "model"
+    model_grams: float = float("nan")  # what the model said, even when the user's grams are used
 
     def totals(self) -> np.ndarray:
         return self.grams * np.nan_to_num(self.per_g)
@@ -121,7 +122,6 @@ class Estimator:
         self.std = torch.tensor(std).view(1, 3, 1, 1)
         n5k_tr = build_text_targets("train")
         self.hidden_per_g = hidden_density(n5k_tr)
-        self._siglip = None
 
     @torch.no_grad()
     def tokens(self, img: np.ndarray) -> torch.Tensor:
@@ -166,20 +166,16 @@ class Estimator:
                 grams, how = sp.count * float(unit), f"{sp.count:g} x {float(unit):g} g ({g[i]:.0f} by the model)"
             elif sp.count is not None:
                 how = "model (no unit weight: add [unidad=<g>])"
-            items.append(Item(food, grams, source, per_g, alts, how))
+            items.append(Item(food, grams, source, per_g, alts, how, float(g[i])))
         return items, float(g[-1])
 
     @torch.no_grad()
     def suggest(self, photo: Image.Image, k: int = 8) -> pd.DataFrame:
         """Zero-shot: stored names most similar to the photo (SigLIP 2 image vs text)."""
-        if self._siglip is None:
-            from transformers import AutoImageProcessor, AutoModel
-
-            self._siglip = (AutoModel.from_pretrained(TEXT_MODEL).eval(), AutoImageProcessor.from_pretrained(TEXT_MODEL))
-        model, proc = self._siglip
-        e = model.get_image_features(**proc(images=photo.convert("RGB"), return_tensors="pt"))
+        model, _, proc = siglip()
+        e = model.get_image_features(**proc(images=photo.convert("RGB"), return_tensors="pt").to(model.device))
         e = e.pooler_output if hasattr(e, "pooler_output") else e
-        e = torch.nn.functional.normalize(e, dim=-1)[0]
+        e = torch.nn.functional.normalize(e, dim=-1)[0].float().cpu()
         sim = (self.T[: len(self.table)] @ e).numpy()
         named = self.table[self.table.source.isin(["nutrition5k", "atlas"]) & ~self.table.name.isin(["plate only", "deprecated"])]
         top = named.assign(similarity=sim[named.q.to_numpy()]).nlargest(k, "similarity")

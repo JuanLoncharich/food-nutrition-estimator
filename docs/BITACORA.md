@@ -891,6 +891,62 @@ arroz"), **elegir otra comida de la tabla** para los nutrientes ("tostadas @ Pan
 El modelo igual se consulta y sus gramos quedan a la vista. Desayuno de §3.15 corregido: 230 g y
 456 kcal (antes 146 g / 370 kcal desde arriba y 316 g / 709 kcal a 45°).
 
+### 3.17 Interfaz local para la herramienta de fotos (2026-12-21)
+
+Hasta acá la herramienta solo existía por línea de comandos (`scripts/predict_photo.py`). Ahora hay
+una app web local con **Gradio** (Apache 2.0, única dependencia nueva):
+
+```bash
+uv run scripts/app.py          # http://127.0.0.1:7860, solo esta computadora
+uv run scripts/app.py --lan    # también desde el celular, en la misma red (avisa que cualquiera en la red puede entrar)
+```
+
+Qué hace:
+- **Foto** (subir, cámara o portapapeles) y al lado **el recorte 4:3 apaisado que ve el modelo**; si la
+  foto es vertical, avisa que se pierde arriba y abajo y que conviene sacarla horizontal.
+- **Lista de comidas** (3 filas, hasta 8 con "+ Agregar comida"): nombre, cantidad, gramos pesados,
+  desplegable con la comida de la tabla para los nutrientes (al salir del nombre muestra las 3 mejores
+  de `Lookup.match` y se puede buscar en toda la tabla escribiendo) y nutrientes propios por 100 g +
+  peso por unidad. Se arma `FoodSpec` directo, sin pasar por texto. "Sugerir comidas" usa
+  `Estimator.suggest` y avisa que es zero-shot y poco confiable.
+- **Resultado**: tabla por comida con gramos, de dónde salen (modelo / cantidad × unidad / pesado), los
+  gramos del modelo como referencia, kcal, grasa, carbohidratos, proteína y la comida de la tabla; la
+  fila "invisible (aceite, sal)"; totales; botón para descargar el JSON (mismo formato que `--json`).
+- **Guardar en el set propio**, solo si todas las comidas tienen gramos pesados: copia la foto a
+  `data/own/fotos/<plato>_<arriba|45>.jpg` con el siguiente número libre (mira fotos y CSV) y agrega las
+  filas a `data/own/pesadas.csv` (lo crea con encabezado si no existe; en `notas` queda la cantidad o la
+  comida de la tabla elegida). Nunca sobrescribe, y no deja guardar dos veces la misma foto con las mismas comidas.
+- Panel **"Cómo sacar la foto"** con las pautas (horizontal, plato a 1/2–2/3 del cuadro, arriba o 45°,
+  cubiertos al lado, luz pareja, un plato, antes de comer; cantidad en lo contable y pesar si se puede).
+
+Cambios de código:
+- La lógica está en `src/food_nutrition/ui.py` (funciones puras: fila → `FoodSpec`, opciones del
+  desplegable, tabla de resultados, siguiente id de plato, guardar) con 8 tests en `tests/test_ui.py`
+  (25 tests en total, todos pasan). `scripts/app.py` es solo la interfaz.
+- El `Estimator` se carga **una vez** al arrancar. `text_queries.encode` ahora carga SigLIP 2 una sola
+  vez por proceso y en **GPU si hay** (antes lo recargaba en CPU en cada llamada); `suggest` usa el
+  mismo modelo. `infer.Item` guarda los gramos del modelo (`model_grams`) aunque se usen los del usuario.
+- Analíticas de Gradio apagadas y `share=False`: nada sale de la computadora.
+
+Prueba (app levantada en segundo plano, requests con `gradio_client`, foto `p007_arriba.jpg`, guardado
+contra una carpeta temporal para no tocar `data/own`): ~0,1 s por estimación en GPU.
+
+| Pedido | Huevos | Tostadas | Total | kcal |
+|---|---|---|---|---|
+| Solo nombres (modelo) | 78 g | 45 g | 123 g | 323 |
+| 3 huevos + 2 tostadas @ Pan de molde con salvado | 180 g (3 × 60) | 50 g (2 × 25) | 230 g | **456** (igual que §3.16) |
+
+Además: el aviso de foto vertical sale para esta foto (es 3:4), "Sugerir comidas" da fried eggs /
+poached eggs / eggs / … / toast, guardar sin gramos pesados se rechaza, y dos guardados seguidos dan
+`p001` y `p002` sin pisarse. Con la búsqueda de texto en GPU los gramos cambian <0,5% respecto de todo
+en CPU (78,4 vs 78,6 g; viene del backbone en bf16 en GPU, que ya era así).
+
+Pendiente / no probado: el modo `--lan` desde un celular real (sí se probó que sin `--lan` escucha
+solo en 127.0.0.1). La cámara en vivo del navegador del celular exige HTTPS, así que en `--lan` hay que
+usar "subir" y elegir la cámara del teléfono. Al arrancar, `transformers`/`timm` siguen consultando
+Hugging Face por actualizaciones de los modelos ya descargados (como antes en la línea de comandos);
+con `HF_HUB_OFFLINE=1` no lo hacen.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

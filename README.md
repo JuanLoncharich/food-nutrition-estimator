@@ -14,6 +14,9 @@ Data: [Nutrition5k](https://github.com/google-research-datasets/Nutrition5k)
 
 **Project log (decisions, results, lessons): [`docs/BITACORA.md`](docs/BITACORA.md).**
 
+**Photo app (local UI):** `uv run scripts/app.py` → http://127.0.0.1:7860 (add `--lan` to use it from
+the phone on the same network); see bitácora §3.17.
+
 ## Layout
 
 ```
