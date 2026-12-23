@@ -947,6 +947,33 @@ usar "subir" y elegir la cámara del teléfono. Al arrancar, `transformers`/`tim
 Hugging Face por actualizaciones de los modelos ya descargados (como antes en la línea de comandos);
 con `HF_HUB_OFFLINE=1` no lo hacen.
 
+### 3.18 La app, rediseñada con el estilo de Plato (2026-12-23)
+
+Juan quería la app "extremadamente facha", con el diseño de su app anterior **Plato** como referencia
+(`~/Documents/Juan/plato`: PWA en React). Con Gradio no se llega a ese nivel (temas y CSS sobre
+componentes ajenos), así que se reemplazó por una página propia, sin build:
+- **Servidor:** `src/food_nutrition/web/server.py`, una API JSON chica con FastAPI (subir foto,
+  buscar en la tabla, sugerir, estimar, guardar en el set propio) sobre la misma lógica de
+  `infer.py` y `ui.py`. El modelo corre de a un pedido por vez. Gradio sale de las dependencias;
+  entran `fastapi`, `uvicorn` y `python-multipart` (ya estaban instaladas como dependencias de Gradio).
+- **Página:** `src/food_nutrition/web/static/` (HTML, CSS y JS a mano). El lenguaje visual de Plato:
+  fondo pizarra oliva, Young Serif para los títulos y el número de kcal, Onest para el resto, amarillo
+  "yema" para las kcal y la acción principal, y un color fijo por macro (siempre con su nombre). Las
+  fuentes (licencia OFL) se copiaron de Plato al proyecto: la página no pide nada a internet.
+- **Lo distintivo:** la foto muestra **el recuadro 4:3 que mira el modelo** y oscurece lo que queda
+  afuera (en una foto vertical se ve enseguida que la tostada y un huevo quedan fuera), y el resultado
+  abre con las kcal en un número gigante, las tres macros y una barra por alimento.
+- Por alimento: "La estima la foto" / "Cantidad" (muestra la cuenta, por ejemplo 3 × 60 g = 180 g) /
+  "Lo pesé"; tocando la comida de la tabla se abre una hoja para buscar otra o cargar valores propios
+  por 100 g. Si se cambia algo después de calcular, el resultado se atenúa y el botón pasa a "Recalcular".
+- Tema claro automático si el sistema lo pide; respeta "reducir movimiento"; en celular, una columna
+  con "Calcular" fijo abajo.
+
+Prueba en el navegador con `p007_arriba.jpg`: 3 huevos fritos por cantidad + 2 tostadas por cantidad
+con "Pan de molde con salvado (rodaja)" elegido en la hoja → **230 g y 456 kcal**, igual que la línea
+de comandos (§3.16). 25 tests pasan (los de ayuda de Gradio se cambiaron por tests del recuadro, las
+fuentes de nutrientes y las macros del servidor).
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

@@ -1,9 +1,8 @@
-"""The photo app's logic, apart from the interface (scripts/app.py) so it can be tested without Gradio.
+"""The photo app's logic, apart from the server and page (food_nutrition/web) so it can be tested alone.
 
 - `spec_from_row`: one row of the food list (name, count, weighed grams, table food, own nutrients)
   -> `infer.FoodSpec`, built directly (no text parsing).
-- `pick_choices`: the table foods offered for a name (best 3 first, then the whole table).
-- `results`: the per-food table shown, in Spanish, with where the grams come from.
+- `grams_source`: where a food's grams come from, in Spanish (model, count x unit, weighed).
 - `next_plate_id` / `save_plate`: add a weighed plate to the own set (docs/SET_PROPIO.md) without
   overwriting anything.
 """
@@ -19,14 +18,12 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from food_nutrition.infer import NUTR, FoodSpec, Item
+from food_nutrition.infer import FoodSpec, Item
 
 AUTO = "(automática: la mejor coincidencia)"
 TAGS = ("arriba", "45")
 CSV_HEADER = ["plato", "comida", "gramos", "notas"]
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp"}
-COLUMNS = ["comida", "gramos", "gramos de", "gramos del modelo", "kcal", "grasa (g)", "carbohidratos (g)",
-           "proteína (g)", "nutrientes de"]
 
 
 def _num(x) -> float | None:
@@ -49,17 +46,6 @@ def spec_from_row(name: str, count=None, grams=None, pick: str | None = None, kc
     return FoodSpec(name, _num(count), _num(grams), pick, per_100g, _num(unit_g))
 
 
-def label(row) -> str:
-    """How a table food is shown in the dropdown (and found again by `Lookup.find`)."""
-    return str(row.food)
-
-
-def pick_choices(lookup, name: str, k: int = 3) -> tuple[list[str], list[str]]:
-    """(best k for the name, all choices: AUTO, those k, then every table food once)."""
-    best = [label(r) for r in lookup.match(name, k).itertuples()] if name and name.strip() else []
-    rest = sorted(set(lookup.t.food) - set(best), key=str.lower)
-    return best, [AUTO, *best, *rest]
-
 
 def grams_source(spec: FoodSpec, item: Item) -> str:
     if item.grams_from.startswith("you"):
@@ -70,16 +56,6 @@ def grams_source(spec: FoodSpec, item: Item) -> str:
         return "modelo (sin peso por unidad: cargalo en nutrientes propios)"
     return "modelo"
 
-
-def results(specs: list[FoodSpec], items: list[Item], hidden_g: float, hidden_per_g: np.ndarray) -> pd.DataFrame:
-    rows = [[it.query, it.grams, grams_source(sp, it), it.model_grams, *it.totals(),
-             it.nutrients_from.replace("your values", "tus valores")] for sp, it in zip(specs, items)]
-    rows.append(["invisible (aceite, sal)", hidden_g, "modelo", hidden_g, *(hidden_g * hidden_per_g),
-                 "promedio de Nutrition5k"])
-    df = pd.DataFrame(rows, columns=COLUMNS)
-    tot = df[["gramos", "gramos del modelo", "kcal", "grasa (g)", "carbohidratos (g)", "proteína (g)"]].sum()
-    df.loc[len(df)] = ["TOTAL", tot["gramos"], "", *tot.iloc[1:], ""]
-    return df.round(1)
 
 
 def is_portrait(photo: Image.Image) -> bool:

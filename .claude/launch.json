@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "estimador",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "scripts/app.py"],
+      "port": 7860
+    }
+  ]
+}

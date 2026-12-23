@@ -1,4 +1,4 @@
-"""The photo app's logic (food_nutrition.ui), without Gradio or models."""
+"""The photo app's logic (food_nutrition.ui and the server's helpers), without models."""
 
 import numpy as np
 import pandas as pd
@@ -6,8 +6,9 @@ import pytest
 from PIL import Image
 
 from food_nutrition.infer import FoodSpec, Item
-from food_nutrition.ui import (AUTO, all_weighed, is_portrait, next_plate_id, notes_for, pick_choices, results,
-                               save_plate, spec_from_row)
+from food_nutrition.ui import (AUTO, all_weighed, grams_source, is_portrait, next_plate_id, notes_for, save_plate,
+                               spec_from_row)
+from food_nutrition.web.server import crop_box, macros, split_source
 
 
 def test_spec_from_row_empty_and_plain():
@@ -26,34 +27,33 @@ def test_spec_from_row_corrections():
     assert spec_from_row("arroz", kcal=float("nan")).per_100g is None
 
 
-class FakeLookup:
-    t = pd.DataFrame({"food": ["Arroz blanco hervido", "Arroz con leche", "Banana", "Zapallo"]})
-
-    def match(self, name, k):
-        return self.t.head(k)
-
-
-def test_pick_choices_best_first_then_whole_table_once():
-    best, choices = pick_choices(FakeLookup(), "arroz", 2)
-    assert best == ["Arroz blanco hervido", "Arroz con leche"]
-    assert choices == [AUTO, *best, "Banana", "Zapallo"]
-    assert pick_choices(FakeLookup(), "")[0] == []
-
 
 def item(query, grams, grams_from, model_g, per_g=(2.0, 0.1, 0.2, 0.1)):
     return Item(query, grams, "X (atlas)", np.array(per_g), (), grams_from, model_g)
 
 
-def test_results_sources_hidden_and_totals():
+def test_grams_source_says_where_grams_come_from():
     specs = [FoodSpec("huevos", count=3), FoodSpec("pan", grams=50), FoodSpec("tomate"), FoodSpec("flan", count=1)]
     items = [item("huevos", 180, "3 x 60 g (99 by the model)", 99), item("pan", 50, "you (47 by the model)", 47),
              item("tomate", 80, "model", 80), item("flan", 120, "model (no unit weight: add [unidad=<g>])", 120)]
-    df = results(specs, items, 10, np.array([8.0, 0.9, 0, 0]))
-    assert df["gramos de"].tolist()[:3] == ["cantidad × unidad (3 x 60 g)", "pesado", "modelo"]
-    assert df["gramos de"][3].startswith("modelo (sin peso por unidad")
-    assert df["gramos del modelo"].tolist()[:2] == [99, 47]
-    assert df.comida.iloc[-2] == "invisible (aceite, sal)" and df.kcal.iloc[-2] == 80
-    assert df.comida.iloc[-1] == "TOTAL" and df.gramos.iloc[-1] == 440 and df["gramos del modelo"].iloc[-1] == 356 and df.kcal.iloc[-1] == 2 * 430 + 80
+    how = [grams_source(s, i) for s, i in zip(specs, items)]
+    assert how[:3] == ["cantidad × unidad (3 x 60 g)", "pesado", "modelo"]
+    assert how[3].startswith("modelo (sin peso por unidad")
+
+
+def test_server_helpers_crop_sources_and_macros():
+    portrait = crop_box(300, 400)  # 3:4 -> keeps the middle 300 x 225
+    assert portrait["x"] == 0 and portrait["w"] == 1 and abs(portrait["h"] - 225 / 400) < 1e-9
+    assert abs(portrait["y"] - (400 - 225) / 2 / 400) < 1e-9
+    wide = crop_box(1600, 900)  # 16:9 -> keeps the middle 1200 x 900
+    assert wide["y"] == 0 and abs(wide["w"] - 0.75) < 1e-9 and abs(wide["x"] - 0.125) < 1e-9
+    assert split_source("Huevo frito con sal (atlas)") == ("Huevo frito con sal", "Smart24Food")
+    assert split_source("Pan (francés) (nutrition5k)") == ("Pan (francés)", "Nutrition5k")
+    assert split_source("your values") == ("Tus valores", "Tus valores")
+    t = macros([{"grams": 100, "kcal": 200, "fat_g": 10, "carb_g": 10, "protein_g": 5},
+                {"grams": 50, "kcal": 100, "fat_g": 0, "carb_g": 10, "protein_g": 5}])
+    assert t["grams"] == 150 and t["kcal"] == 300
+    assert abs(sum(t["share"].values()) - 1) < 1e-9 and abs(t["share"]["fat_g"] - 90 / 210) < 1e-9
 
 
 def test_portrait_and_all_weighed():

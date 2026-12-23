@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#151a16">
+  <title>Estimador de comida</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23151a16' stroke='%23f5b12e' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23f5b12e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <span class="wordmark">Estimador</span>
+    <span class="local">Todo se calcula en esta computadora</span>
+  </header>
+
+  <main class="layout">
+    <section class="photo-col" aria-label="Foto">
+      <div id="drop" class="drop">
+        <h1>Sacale una foto al plato</h1>
+        <p>Horizontal, con el plato entero y un cubierto al lado.</p>
+        <label class="btn primary file">
+          <input id="file" type="file" accept="image/*">
+          Elegir foto
+        </label>
+        <span class="drop-hint">o arrastrala acá</span>
+      </div>
+
+      <figure id="frame" class="frame" hidden>
+        <div class="frame-img">
+          <img id="photo" alt="Tu foto">
+          <div class="crop" id="crop" aria-hidden="true"></div>
+        </div>
+        <figcaption>
+          <span>El modelo mira solo lo que queda dentro del recuadro.</span>
+          <label class="link file">
+            <input id="file2" type="file" accept="image/*">
+            Cambiar foto
+          </label>
+        </figcaption>
+      </figure>
+      <p id="portrait" class="warn" hidden>
+        La foto es vertical: el modelo pierde lo de arriba y lo de abajo. Para la próxima, sacala horizontal.
+      </p>
+
+      <details class="howto">
+        <summary>Cómo sacar una buena foto</summary>
+        <ul>
+          <li><b>Horizontal.</b> El modelo recorta al centro en formato apaisado.</li>
+          <li><b>El plato entero</b>, centrado, ocupando entre la mitad y dos tercios del cuadro.</li>
+          <li><b>Desde arriba o a 45°.</b> Desde arriba suele dar números más estables.</li>
+          <li><b>Un cubierto o tu mano al lado.</b> Es la única pista de tamaño que tiene.</li>
+          <li><b>Luz pareja</b>, sin contraluz ni sombras fuertes sobre la comida.</li>
+          <li><b>Un plato por foto</b>, sin nada encima, y antes de empezar a comer.</li>
+        </ul>
+        <p>Para números más finos: en lo que se cuenta (huevos, tostadas, empanadas) poné la cantidad, y si podés, pesá.</p>
+      </details>
+    </section>
+
+    <section class="work-col">
+      <div class="sec-head">
+        <h2>En el plato</h2>
+        <span id="count" class="muted num"></span>
+      </div>
+      <ol id="foods" class="foods"></ol>
+      <div class="row-actions">
+        <button id="add" class="btn ghost" type="button">Agregar alimento</button>
+        <button id="suggest" class="btn ghost" type="button" disabled>Sugerir desde la foto</button>
+      </div>
+      <div id="suggestions" class="suggestions" hidden>
+        <p class="muted">Sugerencias a partir de la foto. Fallan seguido: tocá las que estén.</p>
+        <div id="chips" class="chips"></div>
+      </div>
+
+      <div class="cta">
+        <button id="calc" class="btn primary wide" type="button" disabled>Calcular</button>
+      </div>
+
+      <section id="result" class="result" hidden aria-live="polite">
+        <p class="hero num"><span id="kcal">0</span><span class="unit">kcal</span></p>
+        <p id="hero-sub" class="hero-sub"></p>
+        <div class="macros" id="macros"></div>
+
+        <div class="sec-head">
+          <h2>Detalle</h2>
+          <span id="items-count" class="muted num"></span>
+        </div>
+        <ol id="items" class="items"></ol>
+
+        <div class="result-actions">
+          <button id="download" class="btn ghost" type="button">Descargar JSON</button>
+        </div>
+
+        <div id="save" class="save">
+          <h3>Guardar en mi set de prueba</h3>
+          <p id="save-note" class="muted"></p>
+          <div class="save-row">
+            <div class="seg" role="radiogroup" aria-label="Tipo de foto">
+              <button type="button" role="radio" aria-checked="true" data-tag="arriba">Desde arriba</button>
+              <button type="button" role="radio" aria-checked="false" data-tag="45">A 45°</button>
+            </div>
+            <button id="save-btn" class="btn" type="button">Guardar plato</button>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <div id="sheet-backdrop" class="backdrop" hidden></div>
+  <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <h3 id="sheet-title">De dónde salen los nutrientes</h3>
+    <p class="muted" id="sheet-for"></p>
+    <input id="sheet-q" class="field" type="search" placeholder="Buscar en la tabla" autocomplete="off">
+    <ul id="sheet-list" class="options"></ul>
+    <details id="own" class="own">
+      <summary>Cargar mis propios valores</summary>
+      <p class="muted">Por cada 100 g, de la etiqueta o de tu receta.</p>
+      <div class="own-grid">
+        <label>kcal<input class="field num" id="own-kcal" inputmode="decimal"></label>
+        <label>Proteínas (g)<input class="field num" id="own-prot" inputmode="decimal"></label>
+        <label>Carbohidratos (g)<input class="field num" id="own-carb" inputmode="decimal"></label>
+        <label>Grasas (g)<input class="field num" id="own-fat" inputmode="decimal"></label>
+        <label>Una unidad pesa (g)<input class="field num" id="own-unit" inputmode="decimal"></label>
+      </div>
+      <button id="own-use" class="btn" type="button">Usar mis valores</button>
+    </details>
+    <button id="sheet-close" class="btn ghost wide" type="button">Cerrar</button>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <template id="food-tpl">
+    <li class="food">
+      <div class="food-top">
+        <input class="name" type="text" placeholder="ej.: milanesa de carne" autocomplete="off" aria-label="Alimento">
+        <button class="icon remove" type="button" aria-label="Quitar alimento">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <button class="match" type="button" hidden>
+        <span class="match-food"></span>
+        <span class="badge"></span>
+        <span class="match-kcal muted num"></span>
+      </button>
+      <div class="amount">
+        <div class="seg small" role="radiogroup" aria-label="Cantidad">
+          <button type="button" role="radio" data-mode="model">La estima la foto</button>
+          <button type="button" role="radio" data-mode="count">Cantidad</button>
+          <button type="button" role="radio" data-mode="weighed">Lo pesé</button>
+        </div>
+        <label class="qty" hidden>
+          <input class="qty-in field num" inputmode="decimal" aria-label="Valor">
+          <span class="qty-unit muted"></span>
+        </label>
+      </div>
+      <p class="hint muted" hidden></p>
+    </li>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
