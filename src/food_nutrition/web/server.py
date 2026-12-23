@@ -8,12 +8,15 @@ Endpoints (all local; nothing leaves the computer):
     POST /api/suggest    zero-shot food names for the photo
     POST /api/estimate   foods (with the user's corrections) -> grams, kcal and macros per food and in total
     POST /api/save       a weighed plate into the own set (docs/SET_PROPIO.md)
+    GET/POST/DELETE /api/plates   the user's plates (name, real diameter), kept in <own>/platos.json
+    GET  /api/config     the model's input size and the atlas scale (pixels per cm), for the page's crop box
 The model runs one request at a time (one GPU); the page and the photo store live in this process.
 """
 
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import threading
 import uuid
@@ -27,6 +30,8 @@ from pydantic import BaseModel
 
 from food_nutrition.infer import NUTR, Estimator, open_photo, to_json
 from food_nutrition.model_a.data import IMG_HW
+from food_nutrition.scale import PX_PER_CM
+from food_nutrition.scale import Plate as PlateGeometry
 from food_nutrition.ui import TAGS, all_weighed, grams_source, is_portrait, notes_for, save_plate, spec_from_row
 
 HERE = Path(__file__).parent
@@ -46,10 +51,25 @@ class Food(BaseModel):
     unit: float | None = None  # own grams of one unit
 
 
+class PlateMark(BaseModel):
+    """Where the plate is, as fractions of the upright photo (centre and horizontal width), and its size."""
+    cx: float
+    cy: float
+    w: float
+    cm: float
+
+
 class Plate(BaseModel):
     photo: str
     foods: list[Food]
     tag: str | None = None
+    plate: PlateMark | None = None
+
+
+class MyPlate(BaseModel):
+    name: str
+    cm: float
+    kind: str = "playo"  # playo | hondo | bowl
 
 
 def crop_box(w: int, h: int) -> dict:
@@ -87,6 +107,20 @@ def create_app(est: Estimator, own: Path = Path("data/own")) -> FastAPI:
     app = FastAPI(title="Estimador", docs_url=None, redoc_url=None)
     store = Path(tempfile.mkdtemp(prefix="estimador_"))
     photos: dict[str, Path] = {}
+    sizes: dict[str, tuple[int, int]] = {}  # upright size of each photo
+    plates_file = own / "platos.json"
+
+    def my_plates() -> list[dict]:
+        return json.loads(plates_file.read_text()) if plates_file.exists() else []
+
+    def geometry(plate: Plate) -> PlateGeometry | None:
+        m = plate.plate
+        if m is None:
+            return None
+        if not (0 < m.w <= 3 and 5 <= m.cm <= 60):
+            raise HTTPException(400, "El plato tiene que medir entre 5 y 60 cm, y estar marcado sobre la foto.")
+        w, h = sizes[plate.photo]
+        return PlateGeometry(m.cx * w, m.cy * h, m.w * w, m.cm)
     lock = threading.Lock()  # one model call at a time
     saved: set = set()
 
@@ -111,6 +145,7 @@ def create_app(est: Estimator, own: Path = Path("data/own")) -> FastAPI:
         preview.thumbnail((1600, 1600))
         preview.save(store / f"{pid}_preview.jpg", quality=88)
         photos[pid] = path
+        sizes[pid] = im.size
         return {"id": pid, "url": f"/api/photo/{pid}", "width": im.width, "height": im.height,
                 "portrait": is_portrait(im), "crop": crop_box(im.width, im.height)}
 
@@ -143,7 +178,7 @@ def create_app(est: Estimator, own: Path = Path("data/own")) -> FastAPI:
     def estimate(plate: Plate):
         specs = specs_of(plate)
         with lock:
-            items, hidden = est.grams(open_photo(photo_path(plate.photo)), specs)
+            items, hidden = est.grams(open_photo(photo_path(plate.photo)), specs, geometry(plate))
         per_food = []
         for sp, it in zip(specs, items):
             t = it.totals()
@@ -169,9 +204,39 @@ def create_app(est: Estimator, own: Path = Path("data/own")) -> FastAPI:
         key = (plate.photo, tuple((s.name, s.grams) for s in specs), plate.tag)
         if key in saved:
             raise HTTPException(409, "Este plato ya está guardado.")
-        plate_id, dest = save_plate(photo_path(plate.photo), specs, plate.tag, own, [notes_for(s) for s in specs])
+        notes = [notes_for(s) for s in specs]
+        if (g := geometry(plate)) is not None:  # keep the plate for later evaluation and training
+            mark = f"plato={g.cm:g}cm@{plate.plate.cx:.3f},{plate.plate.cy:.3f},{plate.plate.w:.3f}"
+            notes = [f"{n}; {mark}" if n else mark for n in notes]
+        plate_id, dest = save_plate(photo_path(plate.photo), specs, plate.tag, own, notes)
         saved.add(key)
         return {"plate": plate_id, "photo": str(dest), "rows": len(specs)}
+
+    @app.get("/api/config")
+    def config():
+        return {"model_w": IMG_HW[1], "model_h": IMG_HW[0], "px_per_cm": PX_PER_CM}
+
+    @app.get("/api/plates")
+    def plates():
+        return my_plates()
+
+    @app.post("/api/plates")
+    def add_plate(p: MyPlate):
+        name = p.name.strip()
+        if not name or not 5 <= p.cm <= 60:
+            raise HTTPException(400, "Poné un nombre y un diámetro entre 5 y 60 cm.")
+        rows = my_plates()
+        new = {"id": uuid.uuid4().hex[:8], "name": name, "cm": round(p.cm, 1),
+               "kind": p.kind if p.kind in ("playo", "hondo", "bowl") else "playo"}
+        plates_file.parent.mkdir(parents=True, exist_ok=True)
+        plates_file.write_text(json.dumps([*rows, new], ensure_ascii=False, indent=1))
+        return new
+
+    @app.delete("/api/plates/{plate_id}")
+    def delete_plate(plate_id: str):
+        rows = my_plates()
+        plates_file.write_text(json.dumps([r for r in rows if r["id"] != plate_id], ensure_ascii=False, indent=1))
+        return {"ok": True}
 
     app.mount("/", StaticFiles(directory=HERE / "static", html=True), name="static")
     return app

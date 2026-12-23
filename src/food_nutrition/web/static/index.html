@@ -31,6 +31,10 @@
         <div class="frame-img">
           <img id="photo" alt="Tu foto">
           <div class="crop" id="crop" aria-hidden="true"></div>
+          <div class="ellipse" id="ellipse" hidden>
+            <span class="handle hw" data-handle="w" role="slider" tabindex="0" aria-label="Ancho del óvalo"></span>
+            <span class="handle hh" data-handle="h" role="slider" tabindex="0" aria-label="Alto del óvalo"></span>
+          </div>
         </div>
         <figcaption>
           <span>El modelo mira solo lo que queda dentro del recuadro.</span>
@@ -40,6 +44,27 @@
           </label>
         </figcaption>
       </figure>
+      <section id="plate-pick" class="plate-pick" hidden aria-labelledby="plate-title">
+        <h3 id="plate-title">¿En qué plato?</h3>
+        <p class="muted">Con el tamaño real del plato, el modelo sabe la escala de la foto.</p>
+        <div id="plate-chips" class="chips"></div>
+        <form id="plate-new" class="plate-new" hidden>
+          <label>Nombre<input id="pn-name" class="field" placeholder="ej.: playo blanco" maxlength="40" required></label>
+          <label>Diámetro (cm)<input id="pn-cm" class="field num" inputmode="decimal" placeholder="26" required></label>
+          <div class="seg small" role="radiogroup" aria-label="Tipo de plato">
+            <button type="button" role="radio" aria-checked="true" data-kind="playo">Playo</button>
+            <button type="button" role="radio" aria-checked="false" data-kind="hondo">Hondo</button>
+            <button type="button" role="radio" aria-checked="false" data-kind="bowl">Bowl</button>
+          </div>
+          <p class="muted small-print">Medilo de borde a borde, por arriba, con una regla o un centímetro.</p>
+          <div class="form-actions">
+            <button class="btn primary" type="submit">Guardar plato</button>
+            <button id="pn-cancel" class="btn ghost" type="button">Cancelar</button>
+          </div>
+        </form>
+        <p id="plate-hint" class="plate-hint muted" hidden></p>
+      </section>
+
       <p id="portrait" class="warn" hidden>
         La foto es vertical: el modelo pierde lo de arriba y lo de abajo. Para la próxima, sacala horizontal.
       </p>

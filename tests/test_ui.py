@@ -97,3 +97,22 @@ def test_save_plate_copies_jpeg_bytes(tmp_path):
     Image.new("RGB", (64, 48), "blue").save(photo)
     _, dest = save_plate(photo, [FoodSpec("a", grams=1)], "45", tmp_path)
     assert dest.read_bytes() == photo.read_bytes()
+
+
+def test_canonical_crop_puts_the_plate_at_the_atlas_scale():
+    from PIL import ImageDraw
+
+    from food_nutrition.scale import ATLAS_PLATE_PX, PX_PER_CM, Plate, canonical_crop, zoom_factor
+
+    # a 20 cm white plate, 400 px wide, centred at (300, 500) in a 600 x 800 portrait photo
+    im = Image.new("RGB", (600, 800), (40, 40, 40))
+    ImageDraw.Draw(im).ellipse((100, 380, 500, 620), fill=(255, 255, 255))
+    out = canonical_crop(im, Plate(300, 500, 400, 20))
+    assert out.shape == (336, 448, 3)
+    cols = np.flatnonzero(out[168, :, 0] > 128)  # the plate's row at the centre of the output
+    assert abs((cols[-1] - cols[0] + 1) - PX_PER_CM * 20) <= 3  # 20 cm -> 20 cm at the atlas scale
+    assert abs((cols[0] + cols[-1]) / 2 - 224) <= 2  # centred on the plate
+    assert out[5, 5].tolist() == [40, 40, 40]  # outside the photo: its border colour, not black
+    # a plate as big as the atlas one and as wide as it appears there -> same view as the plain crop
+    atlas_like = Plate(224, 168, ATLAS_PLATE_PX, ATLAS_PLATE_PX / PX_PER_CM)
+    assert abs(zoom_factor(atlas_like, 448, 336) - 1) < 1e-9

@@ -974,6 +974,50 @@ con "Pan de molde con salvado (rodaja)" elegido en la hoja → **230 g y 456 kca
 de comandos (§3.16). 25 tests pasan (los de ayuda de Gradio se cambiaron por tests del recuadro, las
 fuentes de nutrientes y las macros del servidor).
 
+### 3.19 La escala: el tamaño real del plato (2026-12-23)
+
+Idea de Juan: que el usuario diga cuánto mide su plato (puede tener varios) y la app le pregunte en
+cuál está la comida, para que el modelo entienda la escala.
+
+**Diagnóstico, prueba de zoom** (`scripts/zoom_test.py`, `reports/zoom_test.md`): las 397 fotos del
+atlas de comidas nunca vistas (modelo `runs/combined_v2/base_s0`, como el de la app), simulando la
+foto sacada de más cerca (recortar el centro) o de más lejos (agrandar el lienzo con el color de la mesa).
+
+| Zoom | 0,6× | 0,8× | 1× | 1,25× | 1,5× | 2× |
+|---|---|---|---|---|---|---|
+| Gramos / gramos a 1× (mediana) | 0,69 | 0,86 | 1 | 1,23 | 1,46 | 1,98 |
+| Error contra el peso real | 41% | 27% | **21%** | 31% | 47% | 93% |
+
+Los gramos siguen al zoom casi uno a uno (menos que el área, s², así que algo usa del contexto): **la
+distancia de la foto sola duplica o cuadruplica el error**. Todas las fotos del atlas salieron del
+mismo montaje, así que el modelo aprendió la escala de ese montaje.
+
+**Corrección sin reentrenar** (`src/food_nutrition/scale.py`): con el diámetro real del plato y dónde
+está en la foto, se recorta y escala la foto para que cada centímetro tenga los píxeles del atlas
+(13,8 px/cm en la entrada de 448 px), centrada en el plato; lo que cae fuera de la foto se completa
+con el color del borde. El plato del atlas ocupa ~318 de 448 px; su tamaño real no está documentado
+y se estimó en **~23 cm** con el tenedor (~19,5 cm, acortado por la vista a ~41°). Un error ahí solo
+multiplica todos los gramos por una constante, a calibrar con los platos pesados.
+
+**Tus huevos** (mismo plato en dos fotos, diámetro estimado 21 cm con la tostada como regla):
+
+| | Desde arriba | A 45° | Diferencia |
+|---|---|---|---|
+| Recorte de siempre | 78 g | 170 g | 2,2× |
+| Con el plato a 21 cm | 86 g | 107 g | **1,24×** |
+
+La escala corrige la mayor parte de la diferencia entre fotos. El valor absoluto sigue bajo (~150 g
+reales de huevo): falta calibrar con platos pesados (y medir el plato de verdad).
+
+**En la app:** "¿En qué plato?" con los platos guardados del usuario (nombre, diámetro, tipo; en
+`data/own/platos.json`, se recuerda el último), "Nuevo plato" y "Sin plato". Con un plato elegido
+aparece un óvalo para ajustar al borde (mover, ancho, alto; también con teclado) y el recuadro del
+modelo se recalcula en vivo. Al guardar en el set propio, la marca del plato queda en `notas`
+(`plato=21cm@cx,cy,ancho`) para evaluar y reentrenar después. 26 tests pasan.
+
+Siguiente: con los platos pesados de Juan, calibrar la constante y medir el error real con y sin
+plato; después, reentrenar con zoom variable y el diámetro como dato de entrada.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

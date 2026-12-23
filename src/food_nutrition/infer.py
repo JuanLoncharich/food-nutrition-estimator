@@ -29,6 +29,7 @@ import torch
 from PIL import Image, ImageOps
 
 from food_nutrition.food_table import Lookup
+from food_nutrition.scale import Plate, canonical_crop
 from food_nutrition.model_a import backbones
 from food_nutrition.model_a.data import crop_resize_4x3
 from food_nutrition.model_b import combined as C
@@ -133,9 +134,10 @@ class Estimator:
         return f.flatten(2).transpose(1, 2).half().float()
 
     @torch.no_grad()
-    def grams(self, photo: Image.Image, foods: list[str | FoodSpec]) -> tuple[list[Item], float]:
+    def grams(self, photo: Image.Image, foods: list[str | FoodSpec], plate: Plate | None = None) -> tuple[list[Item], float]:
         """Grams of each named food (with the user's corrections, see `parse_food`), plus grams of the
-        invisible part (HIDDEN)."""
+        invisible part (HIDDEN). With `plate` (where it is and its real size) the photo is first put at
+        the scale the model was trained on (`scale.canonical_crop`); without it, the plain centre crop."""
         specs = [f if isinstance(f, FoodSpec) else parse_food(f) for f in foods]
         foods = [s.name for s in specs]
         q_emb = torch.from_numpy(encode(foods))
@@ -147,7 +149,8 @@ class Estimator:
         model = model.to(self.device).eval()
         n = len(self.T)
         q = torch.tensor([[n + i for i in range(len(foods))] + [len(T_ext)]], device=self.device)
-        g = model(self.tokens(crop_resize_4x3(photo)), torch.zeros(0, device=self.device), q)[0].float().cpu().numpy()
+        img = canonical_crop(photo, plate) if plate is not None else crop_resize_4x3(photo)
+        g = model(self.tokens(img), torch.zeros(0, device=self.device), q)[0].float().cpu().numpy()
 
         items = []
         for i, (food, sp) in enumerate(zip(foods, specs)):

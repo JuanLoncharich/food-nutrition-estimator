@@ -7,6 +7,13 @@ const fmt1 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const state = { photo: null, foods: [], result: null, tag: "arriba", sheetFor: null };
+// the user's plates; `mark` is the ellipse on the photo, as fractions of the photo (centre, width, height)
+const plates = { list: [], selected: null, mark: null, kind: "playo" };
+let config = { model_w: 448, model_h: 336, px_per_cm: 13.8 };
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+};
 let nextId = 1;
 
 function newFood(name = "") {
@@ -14,9 +21,10 @@ function newFood(name = "") {
 }
 
 // ---------- api ----------
-async function api(path, body) {
+async function api(path, body, method) {
   const opts = body instanceof FormData ? { method: "POST", body }
-    : body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+    : body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    : method ? { method } : {};
   const res = await fetch(path, opts);
   if (!res.ok) {
     let msg = `Algo falló (${res.status}).`;
@@ -43,13 +51,13 @@ async function setPhoto(file) {
   try {
     state.photo = await api("/api/photo", form);
   } catch (e) { return toast(e.message, true); }
-  const img = $("#photo");
-  img.src = state.photo.url;
-  const c = state.photo.crop;
-  Object.assign($("#crop").style, { left: `${c.x * 100}%`, top: `${c.y * 100}%`, width: `${c.w * 100}%`, height: `${c.h * 100}%` });
+  $("#photo").src = state.photo.url;
+  const { width: W, height: H } = state.photo;
+  plates.mark = { cx: 0.5, cy: 0.5, w: 0.7, h: Math.min(0.9, 0.7 * (W / H) * 0.75) };
   $("#drop").hidden = true;
   $("#frame").hidden = false;
-  $("#portrait").hidden = !state.photo.portrait;
+  $("#plate-pick").hidden = false;
+  renderPlates();
   $("#suggest").disabled = false;
   $("#suggestions").hidden = true;
   markStale();
@@ -65,6 +73,137 @@ document.addEventListener("paste", (e) => {
   const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/"));
   if (f) setPhoto(f);
 });
+
+// ---------- plate: real size and where it is ----------
+function selectedPlate() { return plates.list.find((p) => p.id === plates.selected) || null; }
+
+function renderPlates() {
+  const chips = plates.list.map((p) => chip(p.name, p.id === plates.selected, () => selectPlate(p.id), `${fmt1.format(p.cm)} cm`));
+  chips.push(chip("Sin plato", !selectedPlate(), () => selectPlate(null)));
+  const add = chip("Nuevo plato", false, () => { $("#plate-new").hidden = false; $("#pn-name").focus(); });
+  add.classList.add("new");
+  chips.push(add);
+  $("#plate-chips").replaceChildren(...chips);
+  const p = selectedPlate(), hint = $("#plate-hint");
+  hint.hidden = !state.photo;
+  if (p) {
+    hint.innerHTML = `Ajustá el óvalo al borde del plato: arrastralo para moverlo y usá los puntos para el tamaño. <button type="button">Borrar «${escapeHtml(p.name)}»</button>`;
+    $("button", hint).addEventListener("click", () => deletePlate(p));
+  } else {
+    hint.textContent = "Sin plato, el modelo adivina la escala por el encuadre y puede errar mucho según la distancia de la foto.";
+  }
+  updateOverlay();
+}
+
+function chip(label, pressed, onClick, extra = "") {
+  const c = document.createElement("button");
+  c.type = "button";
+  c.className = "chip";
+  c.setAttribute("aria-pressed", String(pressed));
+  c.innerHTML = `${escapeHtml(label)}${extra ? `<span class="cm num">${escapeHtml(extra)}</span>` : ""}`;
+  c.addEventListener("click", onClick);
+  return c;
+}
+
+function selectPlate(id) {
+  plates.selected = id;
+  store.set("estimador.plate", id);
+  markStale();
+  renderPlates();
+}
+
+async function deletePlate(p) {
+  if (!confirm(`¿Borrar el plato «${p.name}»? Se borra de tu lista; las estimaciones guardadas no cambian.`)) return;
+  try { await api(`/api/plates/${p.id}`, undefined, "DELETE"); } catch (e) { return toast(e.message, true); }
+  plates.list = plates.list.filter((x) => x.id !== p.id);
+  if (plates.selected === p.id) selectPlate(null); else renderPlates();
+  toast(`Plato «${p.name}» borrado.`);
+}
+
+$("#plate-new").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const cm = parseFloat($("#pn-cm").value.replace(",", "."));
+  try {
+    const p = await api("/api/plates", { name: $("#pn-name").value, cm, kind: plates.kind });
+    plates.list.push(p);
+    $("#plate-new").hidden = true;
+    $("#pn-name").value = $("#pn-cm").value = "";
+    selectPlate(p.id);
+    toast(`Plato «${p.name}» guardado.`);
+  } catch (err) { toast(err.message, true); }
+});
+$("#pn-cancel").addEventListener("click", () => { $("#plate-new").hidden = true; });
+for (const b of document.querySelectorAll("#plate-new .seg button")) {
+  b.addEventListener("click", () => {
+    plates.kind = b.dataset.kind;
+    for (const x of document.querySelectorAll("#plate-new .seg button")) x.setAttribute("aria-checked", String(x === b));
+  });
+}
+
+// the model's view: the plain centre crop, or the window that puts the plate at the training scale
+function updateOverlay() {
+  if (!state.photo) return;
+  const p = selectedPlate(), m = plates.mark, { width: W, height: H } = state.photo;
+  const ell = $("#ellipse");
+  ell.hidden = !p;
+  let box = state.photo.crop, outside = false;
+  if (p) {
+    Object.assign(ell.style, { left: `${m.cx * 100}%`, top: `${m.cy * 100}%`, width: `${m.w * 100}%`, height: `${m.h * 100}%` });
+    const perPx = (config.px_per_cm * p.cm) / (m.w * W);  // model pixels per photo pixel
+    const ww = config.model_w / perPx / W, wh = config.model_h / perPx / H;
+    const x0 = m.cx - ww / 2, y0 = m.cy - wh / 2;
+    outside = x0 < -0.01 || y0 < -0.01 || x0 + ww > 1.01 || y0 + wh > 1.01;
+    const cx0 = Math.max(0, x0), cy0 = Math.max(0, y0);
+    box = { x: cx0, y: cy0, w: Math.min(1, x0 + ww) - cx0, h: Math.min(1, y0 + wh) - cy0 };
+  }
+  Object.assign($("#crop").style, { left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` });
+  $("#portrait").hidden = !!p || !state.photo.portrait;
+  $("#frame figcaption span").textContent = p
+    ? `El modelo mira el recuadro, a la escala con la que aprendió.${outside ? " Lo que cae fuera de la foto lo completa con el color del borde." : ""}`
+    : "El modelo mira solo lo que queda dentro del recuadro.";
+}
+
+(function dragEllipse() {
+  const ell = $("#ellipse");
+  let drag = null;
+  ell.addEventListener("pointerdown", (e) => {
+    const r = $("#photo").getBoundingClientRect();
+    drag = { mode: e.target.dataset.handle || "move", x: e.clientX, y: e.clientY, r, m: { ...plates.mark } };
+    ell.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  ell.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.x) / drag.r.width, dy = (e.clientY - drag.y) / drag.r.height, m = plates.mark;
+    if (drag.mode === "move") {
+      m.cx = clamp(drag.m.cx + dx, 0, 1);
+      m.cy = clamp(drag.m.cy + dy, 0, 1);
+    } else if (drag.mode === "w") m.w = clamp(drag.m.w + 2 * dx, 0.05, 2);
+    else m.h = clamp(drag.m.h + 2 * dy, 0.03, 2);
+    updateOverlay();
+  });
+  const end = () => { if (drag) { drag = null; markStale(); } };
+  ell.addEventListener("pointerup", end);
+  ell.addEventListener("pointercancel", end);
+  for (const h of ell.querySelectorAll(".handle")) {
+    h.addEventListener("keydown", (e) => {
+      const step = { ArrowRight: 0.01, ArrowUp: 0.01, ArrowLeft: -0.01, ArrowDown: -0.01 }[e.key];
+      if (step == null) return;
+      e.preventDefault();
+      const k = h.dataset.handle;
+      plates.mark[k] = clamp(plates.mark[k] + step, k === "w" ? 0.05 : 0.03, 2);
+      updateOverlay();
+      markStale();
+    });
+  }
+})();
+
+function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+function plateMark() {
+  const p = selectedPlate(), m = plates.mark;
+  return p && m ? { cx: m.cx, cy: m.cy, w: m.w, cm: p.cm } : null;
+}
 
 // ---------- foods ----------
 const foodsEl = $("#foods");
@@ -298,7 +437,7 @@ $("#calc").addEventListener("click", async (e) => {
   btn.disabled = true;
   try {
     const first = !state.result;
-    state.result = await api("/api/estimate", { photo: state.photo.id, foods: payload() });
+    state.result = await api("/api/estimate", { photo: state.photo.id, foods: payload(), plate: plateMark() });
     renderResult(first);
   } catch (err) { toast(err.message, true); }
   btn.classList.remove("busy");
@@ -391,7 +530,7 @@ $("#save-btn").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   btn.disabled = true;
   try {
-    const r = await api("/api/save", { photo: state.photo.id, foods: payload(), tag: state.tag });
+    const r = await api("/api/save", { photo: state.photo.id, foods: payload(), tag: state.tag, plate: plateMark() });
     toast(`Plato guardado como ${r.plate}, con ${r.rows} ${r.rows === 1 ? "alimento" : "alimentos"}.`);
   } catch (err) { toast(err.message, true); btn.disabled = false; }
 });
@@ -399,3 +538,10 @@ $("#save-btn").addEventListener("click", async (e) => {
 // ---------- start ----------
 state.foods.push(newFood());
 renderFoods();
+(async () => {
+  try { config = await api("/api/config"); } catch {}
+  try { plates.list = await api("/api/plates"); } catch {}
+  const last = store.get("estimador.plate");
+  plates.selected = plates.list.some((p) => p.id === last) ? last : null;
+  if (state.photo) renderPlates();
+})();
