@@ -11,26 +11,30 @@
 </head>
 <body>
   <header class="top">
-    <span class="wordmark">Estimador</span>
+    <span class="wordmark"><span class="dot" aria-hidden="true"></span>Estimador</span>
     <span class="local">Todo se calcula en esta computadora</span>
   </header>
 
   <main class="layout">
     <section class="photo-col" aria-label="Foto">
       <div id="drop" class="drop">
-        <h1>Sacale una foto al plato</h1>
-        <p>Horizontal, con el plato entero y un cubierto al lado.</p>
-        <label class="btn primary file">
-          <input id="file" type="file" accept="image/*">
-          Elegir foto
+        <div class="stage">
+        <div class="plate-art" aria-hidden="true"></div>
+        <label class="shutter file">
+          <input id="file" type="file" accept="image/*" aria-label="Elegir foto">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.2-1.8A1.5 1.5 0 0 1 10.5 3.5h3a1.5 1.5 0 0 1 1.2.7L15.9 6h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.6"/></svg>
         </label>
-        <span class="drop-hint">o arrastrala acá</span>
+        </div>
+        <h1>¿Qué hay en el plato?</h1>
+        <p>Una foto horizontal, con el plato entero y un cubierto al lado.</p>
+        <span class="drop-hint">Tocá el círculo, o arrastrá la foto acá</span>
       </div>
 
       <figure id="frame" class="frame" hidden>
         <div class="frame-img">
           <img id="photo" alt="Tu foto">
           <div class="crop" id="crop" aria-hidden="true"></div>
+          <ul class="tags" id="tags" hidden></ul>
           <div class="ellipse" id="ellipse" hidden>
             <span class="handle hw" data-handle="w" role="slider" tabindex="0" aria-label="Ancho del óvalo"></span>
             <span class="handle hh" data-handle="h" role="slider" tabindex="0" aria-label="Alto del óvalo"></span>
@@ -103,9 +107,17 @@
       </div>
 
       <section id="result" class="result" hidden aria-live="polite">
-        <p class="hero num"><span id="kcal">0</span><span class="unit">kcal</span></p>
+        <div class="result-top">
+          <div class="plate-ring">
+            <svg id="ring" viewBox="0 0 320 320" aria-hidden="true"></svg>
+            <div class="ring-center">
+              <span id="kcal" class="num">0</span>
+              <span class="unit">kcal</span>
+            </div>
+          </div>
+          <div class="macros" id="macros"></div>
+        </div>
         <p id="hero-sub" class="hero-sub"></p>
-        <div class="macros" id="macros"></div>
 
         <div class="sec-head">
           <h2>Detalle</h2>

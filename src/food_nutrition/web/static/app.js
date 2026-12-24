@@ -59,6 +59,7 @@ async function setPhoto(file) {
   $("#plate-pick").hidden = false;
   renderPlates();
   $("#suggest").disabled = false;
+  $("#tags").hidden = true;
   $("#suggestions").hidden = true;
   markStale();
   updateCalc();
@@ -429,7 +430,46 @@ function updateCalc() {
   $("#calc").textContent = state.result ? "Recalcular" : "Calcular";
 }
 
-function markStale() { if (state.result) $("#result").classList.add("stale"); }
+function markStale() {
+  if (!state.result) return;
+  $("#result").classList.add("stale");
+  $("#tags").hidden = true;
+}
+
+// the plate ring: one arc per macro, sized by its kcal, 2-unit gaps between them
+function renderRing(total, animate) {
+  const R = 136, C = 2 * Math.PI * R, gap = 5;
+  const parts = [["protein", total.protein_g * 4], ["carbs", total.carb_g * 4], ["fat", total.fat_g * 9]];
+  const sum = parts.reduce((a, [, v]) => a + v, 0) || 1;
+  let at = 0;
+  const arcs = parts.map(([name, v]) => {
+    const len = Math.max(0, (v / sum) * C - gap);
+    const arc = `<circle class="seg" cx="160" cy="160" r="${R}" fill="none" stroke="var(--${name})" stroke-width="22"
+      stroke-dasharray="${len} ${C}" stroke-dashoffset="${animate && !reduceMotion ? len : 0}"
+      transform="rotate(${-90 + (at / C) * 360} 160 160)"/>`;
+    at += (v / sum) * C;
+    return arc;
+  });
+  $("#ring").innerHTML = `
+    <circle cx="160" cy="160" r="${R}" fill="none" stroke="var(--raised)" stroke-width="22"/>
+    <circle cx="160" cy="160" r="${R - 26}" fill="none" stroke="var(--line)" stroke-width="1"/>
+    ${arcs.join("")}`;
+  // a timer, not animation frames: a background tab never runs those and the ring would stay empty
+  if (animate && !reduceMotion) setTimeout(() => {
+    for (const c of $("#ring").querySelectorAll(".seg")) c.setAttribute("stroke-dashoffset", "0");
+  }, 40);
+}
+
+function renderTags(r) {
+  const tags = $("#tags");
+  tags.replaceChildren(...r.foods.slice(0, 6).map((f, i) => {
+    const li = document.createElement("li");
+    li.style.setProperty("--i", i);
+    li.innerHTML = `<span>${escapeHtml(f.name)}</span><b class="num">${fmt.format(f.grams)} g</b>`;
+    return li;
+  }));
+  tags.hidden = false;
+}
 
 $("#calc").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
@@ -450,6 +490,8 @@ function renderResult(first) {
   el.hidden = false;
   el.classList.remove("stale");
   countUp($("#kcal"), r.total.kcal);
+  renderRing(r.total, first);
+  renderTags(r);
   const named = r.foods.length;
   const showInvisible = r.invisible.kcal >= 1;  // the model often puts ~0 g there
   $("#hero-sub").textContent = `${fmt.format(r.total.grams)} g en el plato, entre ${named === 1 ? "1 alimento" : `${named} alimentos`}${showInvisible ? " y lo que no se ve" : ""}.`;
@@ -489,8 +531,11 @@ function describeHow(f) {
   const src = f.source === "Tus valores" ? " Nutrientes: tus valores." : ` Nutrientes: ${escapeHtml(f.table_food)}, de ${escapeHtml(f.source)}.`;
   if (f.weighed) return `${g}, pesados.${model}${src}`;
   if (f.how.startsWith("cantidad")) {
-    const calc = (f.how.match(/\((.*)\)$/)?.[1] || "").replace(" x ", " × ");
-    return `${g}, por cantidad: ${escapeHtml(calc)}.${model}${src}`;
+    const calc = (f.how.match(/\((.*)\)$/)?.[1] || "").replace(" x ", " × ").replace(/(\d)\.(\d)/g, "$1,$2");
+    // a unit weight far from what the photo shows usually means the wrong table food (packaged vs homemade)
+    const off = f.model_grams > 0 && (f.grams / f.model_grams > 3 || f.grams / f.model_grams < 1 / 3);
+    const warn = off ? ` <span class="warn-text">Revisá la comida de la tabla: su unidad no cuadra con lo que se ve en la foto.</span>` : "";
+    return `${g}, por cantidad: ${escapeHtml(calc)}.${model}${src}${warn}`;
   }
   if (f.count != null) return `${g}, estimados por la foto: la tabla no tiene el peso de una unidad.${src}`;
   return `${g}, estimados por la foto.${src}`;

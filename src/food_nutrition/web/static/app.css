@@ -83,7 +83,7 @@ body { min-height: 100dvh; }
 :focus-visible { outline: 2px solid var(--yema); outline-offset: 2px; }
 button, input { font: inherit; color: inherit; }
 h1, h2, h3 { font-family: var(--serif); font-weight: 400; margin: 0; letter-spacing: -0.01em; }
-h2 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: clamp(2.2rem, 5vw, 2.8rem); line-height: 1.05; }
 h3 { font-size: 1.35rem; line-height: 1.2; }
 
 /* ---------- frame ---------- */
@@ -92,13 +92,14 @@ h3 { font-size: 1.35rem; line-height: 1.2; }
   padding: 20px max(20px, env(safe-area-inset-left)) 8px;
   max-width: 1240px; margin: 0 auto;
 }
-.wordmark { font-family: var(--serif); font-size: 1.5rem; }
+.wordmark { font-family: var(--serif); font-size: 1.5rem; display: inline-flex; align-items: center; gap: 10px; }
+.wordmark .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--yema); box-shadow: 0 0 0 4px var(--bg), 0 0 0 5.5px var(--yema); margin-right: 4px; }
 .local { color: var(--faint); font-size: 0.85rem; text-align: right; }
 
 .layout {
   max-width: 1240px; margin: 0 auto;
   padding: 8px 20px calc(120px + env(safe-area-inset-bottom));
-  display: grid; gap: 40px;
+  display: grid; gap: 40px; grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 980px) {
   .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; padding-bottom: 64px; }
@@ -135,16 +136,36 @@ h3 { font-size: 1.35rem; line-height: 1.2; }
 .icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
 /* ---------- photo ---------- */
+/* the empty state is a plate seen from above: rings, and the shutter as its yolk */
 .drop {
-  border: 1.5px dashed var(--line); border-radius: 28px; background: var(--surface);
-  min-height: 420px; padding: 40px 28px;
-  display: flex; flex-direction: column; justify-content: flex-end; gap: 14px;
+  position: relative; overflow: hidden; isolation: isolate;
+  border-radius: 32px; background: var(--surface); border: 1.5px solid transparent;
+  padding: 8px 24px 40px;
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px;
   transition: border-color .15s, background-color .15s;
 }
-.drop h1 { font-size: clamp(2.4rem, 7vw, 3.4rem); line-height: 1.02; max-width: 12ch; }
-.drop p { margin: 0 0 10px; color: var(--muted); max-width: 34ch; }
-.drop .btn { align-self: flex-start; }
-.drop-hint { color: var(--faint); font-size: .9rem; }
+.stage { position: relative; width: 100%; height: 300px; display: grid; place-items: center; }
+.plate-art {
+  position: absolute; z-index: -1; left: 50%; top: 50%; width: 560px; height: 560px; transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, transparent 0 96px, var(--line) 97px 98px, transparent 99px 150px,
+      color-mix(in oklab, var(--line) 70%, transparent) 151px 152px, transparent 153px 214px,
+      color-mix(in oklab, var(--line) 45%, transparent) 215px 216px, transparent 217px);
+}
+.shutter {
+  position: relative; width: 132px; height: 132px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  background: var(--yema); color: var(--yema-ink);
+  box-shadow: 0 0 0 8px var(--surface), 0 0 0 10px color-mix(in oklab, var(--yema) 55%, transparent),
+    0 18px 50px color-mix(in oklab, var(--yema) 28%, transparent);
+  transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s;
+}
+.shutter:hover { transform: scale(1.04); }
+.shutter:focus-within { outline: 2px solid var(--yema); outline-offset: 14px; }
+.shutter svg { width: 46px; height: 46px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.drop h1 { font-size: clamp(2.6rem, 7.5vw, 3.8rem); line-height: 1; letter-spacing: -0.02em; }
+.drop p { margin: 4px 0 0; color: var(--muted); max-width: 32ch; }
+.drop-hint { color: var(--faint); font-size: .9rem; margin-top: 6px; }
 .drop.over { border-color: var(--yema); background: color-mix(in oklab, var(--yema) 7%, var(--surface)); }
 @media (hover: none) { .drop-hint { display: none; } }
 
@@ -199,6 +220,18 @@ h3 { font-size: 1.35rem; line-height: 1.2; }
 .plate-hint { margin: 12px 0 0; font-size: .92rem; }
 .plate-hint button { border: 0; background: none; padding: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 
+/* after estimating, each food rides on the photo as a tag */
+.tags {
+  position: absolute; left: 14px; bottom: 14px; right: 14px; margin: 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; line-height: 1.2; pointer-events: none;
+}
+.tags li {
+  display: inline-flex; align-items: baseline; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  background: rgb(18 22 19 / .78); color: #efe9dc; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  font-weight: 500; animation: tag-in .35s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i) * 60ms);
+}
+.tags li b { font-weight: 600; color: var(--yema); }
+@keyframes tag-in { from { opacity: 0; transform: translateY(8px); } }
 .frame figcaption .link { white-space: nowrap; flex: none; }
 .warn {
   margin: 14px 0 0; padding: 12px 16px; border-radius: 16px;
@@ -276,11 +309,18 @@ h3 { font-size: 1.35rem; line-height: 1.2; }
 /* ---------- result ---------- */
 .result { margin-top: 48px; transition: opacity .2s; }
 .result.stale { opacity: .45; }
-.hero { margin: 0; display: flex; align-items: baseline; gap: 14px; line-height: .9; }
-.hero #kcal { font-family: var(--serif); font-size: clamp(5rem, 17vw, 8.5rem); letter-spacing: -0.03em; }
-.hero .unit { font-size: 2rem; color: var(--muted); }
-.hero-sub { color: var(--muted); margin: 14px 0 28px; max-width: 46ch; }
-.macros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 48px; }
+/* the result is the plate again: the ring splits the kcal by macro, the total sits in the middle */
+.result-top { display: grid; gap: 28px; align-items: center; }
+@media (min-width: 560px) { .result-top { grid-template-columns: auto minmax(0, 1fr); gap: 36px; } }
+.plate-ring { position: relative; width: min(100%, 320px); aspect-ratio: 1; margin: 0 auto; }
+.plate-ring svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.plate-ring .seg { transition: stroke-dashoffset .9s cubic-bezier(.2,.8,.2,1); }
+.ring-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.ring-center #kcal { font-family: var(--serif); font-size: clamp(4.2rem, 15vw, 5.6rem); line-height: .9; letter-spacing: -0.03em; }
+.ring-center .unit { color: var(--muted); font-size: 1.2rem; margin-top: 6px; }
+.hero-sub { color: var(--muted); margin: 22px 0 44px; max-width: 46ch; }
+.macros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (min-width: 560px) { .macros { grid-template-columns: 1fr; gap: 18px; } }
 .macro { border-left: 3px solid var(--c); padding: 2px 0 2px 14px; }
 .macro .lbl { color: var(--muted); font-size: .95rem; }
 .macro .val { font-size: 1.75rem; font-weight: 600; line-height: 1.25; }
@@ -296,6 +336,7 @@ h3 { font-size: 1.35rem; line-height: 1.2; }
 .item-kcal small { font-size: .9rem; font-weight: 400; color: var(--muted); margin-left: 3px; }
 .item-how { color: var(--muted); margin: 4px 0 10px; font-size: .95rem; }
 .item-how b { color: var(--ink); font-weight: 500; }
+.item-how .warn-text { color: var(--alerta); display: block; margin-top: 4px; }
 .bar { display: flex; gap: 2px; height: 6px; border-radius: 99px; overflow: hidden; background: var(--raised); }
 .bar span { display: block; height: 100%; }
 .bar .p { background: var(--protein); }

@@ -1018,6 +1018,28 @@ modelo se recalcula en vivo. Al guardar en el set propio, la marca del plato que
 Siguiente: con los platos pesados de Juan, calibrar la constante y medir el error real con y sin
 plato; después, reentrenar con zoom variable y el diámetro como dato de entrada.
 
+### 3.20 La app, más extrovertida; arranca sin internet; aviso de unidades (2026-12-24)
+
+Juan pidió algo igual de minimalista y con los mismos colores, pero más llamativo. Un solo motivo, el
+plato visto desde arriba:
+- **Portada:** anillos finos de plato y en el centro un disco "yema" con una cámara (como el obturador
+  de Plato), con el título "¿Qué hay en el plato?" debajo.
+- **Resultado:** las kcal dentro de un **anillo-plato** que se reparte en proteínas, carbohidratos y
+  grasas con sus colores fijos (se dibuja una vez al aparecer); las macros al lado, con su nombre.
+- **Foto:** después de calcular, cada comida aparece como etiqueta sobre la foto con sus gramos.
+- Arreglos: en celular la columna de la foto se pasaba del ancho de la pantalla (la imagen imponía su
+  ancho natural); la animación del anillo y del número usa temporizadores para no quedar vacía en una
+  pestaña en segundo plano.
+
+**Privacidad:** la app consultaba a Hugging Face al arrancar (avisos "unauthenticated requests to the
+HF Hub"), aunque los modelos ya estaban descargados. `scripts/app.py` ahora fija `HF_HUB_OFFLINE=1`:
+arranca solo con la copia local y la página puede decir "todo se calcula en esta computadora" sin mentir.
+
+**Trampa encontrada al probar:** "2 tostadas" por cantidad, con la comida que la tabla elige sola
+("Tostadas integrales", las de paquete, 3,4 g la unidad), da **7 g**; la foto decía 46 g. En un déficit
+eso subestima lo que se come. Ahora, si los gramos por cantidad y los de la foto difieren más de 3
+veces, el resultado avisa que se revise la comida de la tabla.
+
 ## 4. Correcciones metodológicas (y por qué importan)
 
 | Problema detectado | Corrección |

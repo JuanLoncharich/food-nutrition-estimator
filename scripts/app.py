@@ -4,12 +4,17 @@
     uv run scripts/app.py --lan      # also from the phone, on the same network (anyone on it can enter)
 
 Server: food_nutrition/web/server.py (a small JSON API over food_nutrition.infer); page: web/static/.
-The model is loaded once, at start (GPU if there is one). Nothing leaves the computer.
+The model is loaded once, at start (GPU if there is one). Nothing leaves the computer: the models load
+from the local Hugging Face cache without asking the Hub (HF_HUB_OFFLINE=1; set HF_HUB_OFFLINE=0 the
+first time, if they were never downloaded on this computer).
 """
 
 import argparse
+import os
 import socket
 from pathlib import Path
+
+os.environ.setdefault("HF_HUB_OFFLINE", "1")  # before transformers/timm are imported
 
 import uvicorn
 
